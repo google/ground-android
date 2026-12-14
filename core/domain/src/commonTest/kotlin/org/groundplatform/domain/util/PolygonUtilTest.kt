@@ -20,6 +20,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.groundplatform.domain.model.geometry.Coordinates
+import org.groundplatform.domain.model.geometry.LinearRing
+import org.groundplatform.domain.model.geometry.Polygon
 
 class PolygonUtilTest {
 
@@ -261,6 +263,120 @@ class PolygonUtilTest {
     assertTrue(area > 0.0)
   }
 
+  @Test
+  fun `isInsidePolygon is true for a point inside the shell`() {
+    assertTrue(isInsidePolygon(Coordinates(5.0, 5.0), SQUARE))
+  }
+
+  @Test
+  fun `isInsidePolygon is false for a point outside the shell`() {
+    assertFalse(isInsidePolygon(Coordinates(15.0, 5.0), SQUARE))
+  }
+
+  @Test
+  fun `isInsidePolygon is false for a point inside a hole`() {
+    assertFalse(isInsidePolygon(Coordinates(5.0, 5.0), SQUARE_WITH_HOLE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is false for an empty path`() {
+    assertFalse(isLastVertexOverlapping(emptyList(), SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is true when the first vertex is inside the polygon`() {
+    assertTrue(isLastVertexOverlapping(listOf(Coordinates(5.0, 5.0)), SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is false when the first vertex is outside the polygon`() {
+    assertFalse(isLastVertexOverlapping(listOf(Coordinates(15.0, 5.0)), SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is true when the new vertex is inside the polygon`() {
+    val path = listOf(Coordinates(15.0, 15.0), Coordinates(20.0, 20.0), Coordinates(5.0, 5.0))
+
+    assertTrue(isLastVertexOverlapping(path, SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is true when the new edge crosses the polygon`() {
+    val path = listOf(Coordinates(-5.0, 5.0), Coordinates(15.0, 5.0))
+
+    assertTrue(isLastVertexOverlapping(path, SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is true when the new edge touches the polygon`() {
+    val path = listOf(Coordinates(-5.0, 10.0), Coordinates(0.0, 10.0))
+
+    assertTrue(isLastVertexOverlapping(path, SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is false when the new edge stays outside the polygon`() {
+    val path = listOf(Coordinates(15.0, 0.0), Coordinates(15.0, 10.0))
+
+    assertFalse(isLastVertexOverlapping(path, SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping ignores overlaps by earlier edges`() {
+    val path = listOf(Coordinates(-5.0, 5.0), Coordinates(15.0, 5.0), Coordinates(15.0, 20.0))
+
+    assertFalse(isLastVertexOverlapping(path, SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is true when drawing from a hole into the polygon`() {
+    val path = listOf(Coordinates(5.0, 5.0), Coordinates(5.0, 8.0))
+
+    assertTrue(isLastVertexOverlapping(path, SQUARE_WITH_HOLE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is true when closing the path encloses the polygon`() {
+    val path =
+      listOf(
+        Coordinates(-5.0, -5.0),
+        Coordinates(-5.0, 15.0),
+        Coordinates(15.0, 15.0),
+        Coordinates(15.0, -5.0),
+        Coordinates(-5.0, -5.0),
+      )
+
+    assertTrue(isLastVertexOverlapping(path, SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping is false when closing the path away from the polygon`() {
+    val path =
+      listOf(
+        Coordinates(20.0, 20.0),
+        Coordinates(20.0, 30.0),
+        Coordinates(30.0, 30.0),
+        Coordinates(30.0, 20.0),
+        Coordinates(20.0, 20.0),
+      )
+
+    assertFalse(isLastVertexOverlapping(path, SQUARE))
+  }
+
+  @Test
+  fun `isLastVertexOverlapping does not report the closing vertex again`() {
+    val path =
+      listOf(
+        Coordinates(5.0, 5.0),
+        Coordinates(5.0, 15.0),
+        Coordinates(8.0, 15.0),
+        Coordinates(8.0, 5.0),
+        Coordinates(5.0, 5.0),
+      )
+
+    assertFalse(isLastVertexOverlapping(path, SQUARE))
+  }
+
   companion object {
     val P1 = Coordinates(1.0, 1.0)
     val P2 = Coordinates(4.0, 4.0)
@@ -284,5 +400,32 @@ class PolygonUtilTest {
     val SINGLE_POINT = listOf(Coordinates(1.0, 1.0))
     val THREE_POINTS = listOf(Coordinates(0.0, 0.0), Coordinates(4.0, 4.0), Coordinates(8.0, 0.0))
     val FOUR_POINTS_X = listOf(P1, P2, Q1, Q2, P1) // Closing the polygon
+    val SQUARE =
+      Polygon(
+        LinearRing(
+          listOf(
+            Coordinates(0.0, 0.0),
+            Coordinates(0.0, 10.0),
+            Coordinates(10.0, 10.0),
+            Coordinates(10.0, 0.0),
+            Coordinates(0.0, 0.0),
+          )
+        )
+      )
+    val SQUARE_WITH_HOLE =
+      SQUARE.copy(
+        holes =
+          listOf(
+            LinearRing(
+              listOf(
+                Coordinates(4.0, 4.0),
+                Coordinates(4.0, 6.0),
+                Coordinates(6.0, 6.0),
+                Coordinates(6.0, 4.0),
+                Coordinates(4.0, 4.0),
+              )
+            )
+          )
+      )
   }
 }
