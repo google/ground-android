@@ -202,6 +202,11 @@
   <string name="polygon_vertex_add_dialog_title">Invalid area</string>
   <string name="polygon_vertex_add_dialog_message">Area perimeter can&#8217;t intersect with itself</string>
   <string name="polygon_vertex_add_dialog_positive_button">OK</string>
+
+  <string name="polygon_overlap_dialog_title">Overlapping area</string>
+  <string name="polygon_overlap_dialog_message">This area overlaps another area of the same type. Do you want to continue anyway?</string>
+  <string name="polygon_overlap_dialog_positive_button">Continue</string>
+  
   <string name="clear">Clear</string>
   <string name="text_task_data_character_limit">255 characters max</string>
 

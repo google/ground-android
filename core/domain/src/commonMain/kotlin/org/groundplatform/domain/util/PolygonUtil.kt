@@ -22,6 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tan
 import org.groundplatform.domain.model.geometry.Coordinates
+import org.groundplatform.domain.model.geometry.Polygon
 
 /** Earth's mean radius in meters used for spherical calculations. */
 private const val EARTH_RADIUS_METERS = 6371009.0
@@ -131,6 +132,45 @@ private fun orientation(a: Coordinates, b: Coordinates, c: Coordinates): Int {
     value < 0 -> -1
     else -> 0
   }
+}
+
+/** Checks if the last vertex of [path], or the edge leading to it, overlaps [polygon]. */
+fun isLastVertexOverlapping(path: List<Coordinates>, polygon: Polygon): Boolean {
+  val last = path.lastOrNull() ?: return false
+  val previous = path.getOrNull(path.lastIndex - 1)
+  val closed = isClosed(path)
+  // A closing vertex repeats the first one, which has already been checked.
+  return (!closed && isInsidePolygon(last, polygon)) ||
+    (previous != null && crossesBoundary(previous to last, polygon)) ||
+    // Without crossing edges, the ring encloses the polygon only if it holds all its vertices.
+    (closed && polygon.shell.coordinates.all { isInsideRing(it, path) })
+}
+
+private fun crossesBoundary(edge: Pair<Coordinates, Coordinates>, polygon: Polygon): Boolean =
+  (listOf(polygon.shell) + polygon.holes).any { ring ->
+    ring.coordinates.zipWithNext().any { segmentsIntersect(edge, it) }
+  }
+
+fun isInsidePolygon(point: Coordinates, polygon: Polygon): Boolean =
+  isInsideRing(point, polygon.shell.coordinates) &&
+    polygon.holes.none { isInsideRing(point, it.coordinates) }
+
+/** Ray casting with the even-odd rule. */
+private fun isInsideRing(point: Coordinates, ring: List<Coordinates>): Boolean {
+  var inside = false
+  var j = ring.lastIndex
+  for (i in ring.indices) {
+    val a = ring[i]
+    val b = ring[j]
+    val spansPointLat = a.lat > point.lat != b.lat > point.lat
+    if (
+      spansPointLat && point.lng < (b.lng - a.lng) * (point.lat - a.lat) / (b.lat - a.lat) + a.lng
+    ) {
+      inside = !inside
+    }
+    j = i
+  }
+  return inside
 }
 
 /** Checks if point c lies on line segment ab. */

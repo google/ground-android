@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -49,8 +50,10 @@ import org.groundplatform.android.ui.util.getDefaultColor
 import org.groundplatform.android.util.distanceTo
 import org.groundplatform.android.util.penult
 import org.groundplatform.domain.model.geometry.Coordinates
+import org.groundplatform.domain.model.geometry.Geometry
 import org.groundplatform.domain.model.geometry.LineString
 import org.groundplatform.domain.model.geometry.LinearRing
+import org.groundplatform.domain.model.geometry.MultiPolygon
 import org.groundplatform.domain.model.geometry.Polygon
 import org.groundplatform.domain.model.job.Job
 import org.groundplatform.domain.model.map.Bounds
@@ -59,6 +62,8 @@ import org.groundplatform.domain.model.submission.DrawAreaTaskData
 import org.groundplatform.domain.model.submission.DrawAreaTaskIncompleteData
 import org.groundplatform.domain.model.submission.TaskData
 import org.groundplatform.domain.model.task.Task
+import org.groundplatform.domain.repository.LocationOfInterestRepositoryInterface
+import org.groundplatform.domain.repository.SurveyRepositoryInterface
 import org.groundplatform.domain.usecases.user.GetUserSettingsUseCase
 import org.groundplatform.ui.util.getFormattedArea
 import org.jetbrains.annotations.VisibleForTesting
@@ -76,6 +81,8 @@ internal constructor(
   private val vibrationHelper: VibrationHelper,
   private val localeAwareMeasureFormatter: LocaleAwareMeasureFormatter,
   private val getUserSettingsUseCase: GetUserSettingsUseCase,
+  private val surveyRepository: SurveyRepositoryInterface,
+  private val locationOfInterestRepository: LocationOfInterestRepositoryInterface,
 ) : AbstractMapTaskViewModel() {
 
   /** Polygon [Feature] being drawn by the user. */
@@ -108,6 +115,12 @@ internal constructor(
   val sessionState: StateFlow<PolygonDrawingSession.State> = _sessionState.asStateFlow()
 
   val showSelfIntersectionDialog = mutableStateOf(false)
+
+  val pendingOverlapAction = mutableStateOf<ButtonAction?>(null)
+
+  /** Only LOIs visible to the user are stored locally, so this honours the data visibility. */
+  private val _existingAreas = MutableStateFlow<List<Polygon>?>(null)
+  @VisibleForTesting val existingAreas: StateFlow<List<Polygon>?> = _existingAreas.asStateFlow()
 
   private lateinit var featureStyle: Feature.Style
   lateinit var measurementUnits: MeasurementUnits
@@ -152,6 +165,8 @@ internal constructor(
     super.initialize(job, task, taskData, taskPositionInterface, surveyId, eventReporter)
     viewModelScope.launch { measurementUnits = getUserSettingsUseCase.invoke().measurementUnits }
     featureStyle = Feature.Style(job.getDefaultColor(), Feature.VertexStyle.CIRCLE)
+    // Areas drawn for other tasks belong to an existing LOI, which they're expected to overlap.
+    if (task.isAddLoiTask) loadExistingAreas(job, surveyId)
 
     // Apply saved state if it exists.
     when (taskData) {
@@ -175,6 +190,24 @@ internal constructor(
       }
     }
   }
+
+  private fun loadExistingAreas(job: Job, surveyId: String) {
+    viewModelScope.launch {
+      surveyRepository.getOfflineSurvey(surveyId)?.let { survey ->
+        locationOfInterestRepository
+          .getValidLois(survey)
+          .map { lois -> lois.filter { it.job.id == job.id }.flatMap { it.geometry.toPolygons() } }
+          .collect { _existingAreas.value = it }
+      }
+    }
+  }
+
+  private fun Geometry.toPolygons(): List<Polygon> =
+    when (this) {
+      is Polygon -> listOf(this)
+      is MultiPolygon -> polygons
+      else -> emptyList()
+    }
 
   fun dismissDrawAreaInstructions() {
     instructionsDialogShown = true
@@ -390,12 +423,18 @@ internal constructor(
         getLastVertex()?.let { _cameraMoveEvents.trySend(it) }
       }
       ButtonAction.ADD_POINT -> {
-        addLastVertex()
-        val intersected = checkVertexIntersection()
-        if (!intersected) triggerVibration()
+        // Self-intersecting vertices get rejected anyway.
+        if (!session.hasSelfIntersection && overlapsExistingArea()) {
+          pendingOverlapAction.value = action
+        } else {
+          addPoint()
+        }
       }
       ButtonAction.COMPLETE -> {
-        if (isValidPolygon()) {
+        if (!isValidPolygon()) return
+        if (overlapsExistingArea()) {
+          pendingOverlapAction.value = action
+        } else {
           completePolygon()
         }
       }
@@ -403,5 +442,29 @@ internal constructor(
         super.onButtonClick(action)
       }
     }
+  }
+
+  fun confirmOverlap() {
+    val action = pendingOverlapAction.value ?: return
+    pendingOverlapAction.value = null
+    session.acceptTentativeVertexOverlap(currentCameraTarget)
+    when (action) {
+      ButtonAction.ADD_POINT -> addPoint()
+      ButtonAction.COMPLETE -> completePolygon()
+      else -> error("Unexpected action held back by overlap warning: $action")
+    }
+  }
+
+  fun cancelOverlap() {
+    pendingOverlapAction.value = null
+  }
+
+  private fun overlapsExistingArea(): Boolean =
+    session.tentativeVertexOverlaps(existingAreas.value.orEmpty(), currentCameraTarget)
+
+  private fun addPoint() {
+    addLastVertex()
+    val intersected = checkVertexIntersection()
+    if (!intersected) triggerVibration()
   }
 }

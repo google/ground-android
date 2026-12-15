@@ -38,6 +38,8 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.groundplatform.android.BaseHiltTest
 import org.groundplatform.android.data.local.LocalValueStore
+import org.groundplatform.android.data.local.stores.LocalLocationOfInterestStore
+import org.groundplatform.android.data.local.stores.LocalSurveyStore
 import org.groundplatform.android.ui.datacollection.components.ButtonAction
 import org.groundplatform.android.ui.datacollection.tasks.TaskPositionInterface
 import org.groundplatform.android.ui.datacollection.tasks.polygon.PolygonDrawingSession.Companion.DISTANCE_THRESHOLD_DP
@@ -56,6 +58,7 @@ import org.groundplatform.domain.model.submission.DrawAreaTaskData
 import org.groundplatform.domain.model.submission.DrawAreaTaskIncompleteData
 import org.groundplatform.domain.model.submission.TaskData
 import org.groundplatform.domain.model.task.Task
+import org.groundplatform.testing.FakeDataGenerator
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -66,6 +69,8 @@ class DrawAreaTaskViewModelTest : BaseHiltTest() {
 
   @Inject lateinit var viewModel: DrawAreaTaskViewModel
   @Inject lateinit var localValueStore: LocalValueStore
+  @Inject lateinit var localSurveyStore: LocalSurveyStore
+  @Inject lateinit var localLoiStore: LocalLocationOfInterestStore
 
   private lateinit var featureTestObserver: TestObserver<Feature>
   private lateinit var draftAreaObserver: TestObserver<Feature?>
@@ -684,6 +689,156 @@ class DrawAreaTaskViewModelTest : BaseHiltTest() {
     assertThat(viewModel.isMarkedComplete()).isTrue()
   }
 
+  @Test
+  fun `ADD_POINT warns instead of adding a vertex inside an existing area`() =
+    runWithTestDispatcher {
+      addExistingArea()
+      setupViewModel(task = ADD_LOI_TASK)
+      awaitExistingAreas()
+      updateLastVertex(INSIDE_EXISTING_AREA)
+
+      viewModel.onButtonClick(ButtonAction.ADD_POINT)
+      advanceUntilIdle()
+
+      assertThat(viewModel.pendingOverlapAction.value).isEqualTo(ButtonAction.ADD_POINT)
+      assertThat(viewModel.taskTaskData.value).isNull()
+    }
+
+  @Test
+  fun `ADD_POINT warns when the new edge crosses an existing area`() = runWithTestDispatcher {
+    addExistingArea()
+    setupViewModel(task = ADD_LOI_TASK)
+    awaitExistingAreas()
+    updateLastVertexAndAdd(WEST_OF_EXISTING_AREA)
+    updateLastVertex(EAST_OF_EXISTING_AREA)
+    val taskDataBefore = viewModel.taskTaskData.value
+
+    viewModel.onButtonClick(ButtonAction.ADD_POINT)
+    advanceUntilIdle()
+
+    assertThat(viewModel.pendingOverlapAction.value).isEqualTo(ButtonAction.ADD_POINT)
+    assertThat(viewModel.taskTaskData.value).isEqualTo(taskDataBefore)
+  }
+
+  @Test
+  fun `Confirming the overlap warning adds the vertex`() = runWithTestDispatcher {
+    addExistingArea()
+    setupViewModel(task = ADD_LOI_TASK)
+    awaitExistingAreas()
+    updateLastVertex(INSIDE_EXISTING_AREA)
+    viewModel.onButtonClick(ButtonAction.ADD_POINT)
+
+    viewModel.confirmOverlap()
+    advanceUntilIdle()
+
+    assertThat(viewModel.pendingOverlapAction.value).isNull()
+    assertThat(viewModel.taskTaskData.value).isInstanceOf(DrawAreaTaskIncompleteData::class.java)
+  }
+
+  @Test
+  fun `Cancelling the overlap warning leaves the drawing unchanged`() = runWithTestDispatcher {
+    addExistingArea()
+    setupViewModel(task = ADD_LOI_TASK)
+    awaitExistingAreas()
+    updateLastVertex(INSIDE_EXISTING_AREA)
+    viewModel.onButtonClick(ButtonAction.ADD_POINT)
+
+    viewModel.cancelOverlap()
+    advanceUntilIdle()
+
+    assertThat(viewModel.pendingOverlapAction.value).isNull()
+    assertThat(viewModel.taskTaskData.value).isNull()
+  }
+
+  @Test
+  fun `ADD_POINT does not warn about areas of other jobs`() = runWithTestDispatcher {
+    addExistingArea(job = OTHER_JOB)
+    setupViewModel(task = ADD_LOI_TASK)
+    assertThat(awaitExistingAreas()).isEmpty()
+    updateLastVertex(INSIDE_EXISTING_AREA)
+
+    viewModel.onButtonClick(ButtonAction.ADD_POINT)
+    advanceUntilIdle()
+
+    assertThat(viewModel.pendingOverlapAction.value).isNull()
+    assertThat(viewModel.taskTaskData.value).isInstanceOf(DrawAreaTaskIncompleteData::class.java)
+  }
+
+  @Test
+  fun `ADD_POINT does not warn about overlaps outside of the add LOI task`() =
+    runWithTestDispatcher {
+      addExistingArea()
+      setupViewModel(task = TASK)
+      advanceUntilIdle()
+      assertThat(viewModel.existingAreas.value).isNull()
+      updateLastVertex(INSIDE_EXISTING_AREA)
+
+      viewModel.onButtonClick(ButtonAction.ADD_POINT)
+      advanceUntilIdle()
+
+      assertThat(viewModel.pendingOverlapAction.value).isNull()
+      assertThat(viewModel.taskTaskData.value).isInstanceOf(DrawAreaTaskIncompleteData::class.java)
+    }
+
+  @Test
+  fun `COMPLETE warns when the area encloses an existing area and completes once confirmed`() =
+    runWithTestDispatcher {
+      addExistingArea()
+      setupViewModel(task = ADD_LOI_TASK)
+      awaitExistingAreas()
+      ENCLOSING_AREA.forEach { updateLastVertexAndAdd(it) }
+      updateLastVertex(ENCLOSING_AREA.first(), isNearFirstVertex = true)
+
+      viewModel.onButtonClick(ButtonAction.COMPLETE)
+      advanceUntilIdle()
+
+      assertThat(viewModel.pendingOverlapAction.value).isEqualTo(ButtonAction.COMPLETE)
+      assertThat(viewModel.isMarkedComplete()).isFalse()
+
+      viewModel.confirmOverlap()
+      advanceUntilIdle()
+
+      assertThat(viewModel.pendingOverlapAction.value).isNull()
+      assertThat(viewModel.isMarkedComplete()).isTrue()
+    }
+
+  @Test
+  fun `ADD_POINT does not warn again once an overlap was accepted`() = runWithTestDispatcher {
+    addExistingArea()
+    setupViewModel(task = ADD_LOI_TASK)
+    awaitExistingAreas()
+    updateLastVertex(INSIDE_EXISTING_AREA)
+    viewModel.onButtonClick(ButtonAction.ADD_POINT)
+    viewModel.confirmOverlap()
+    updateLastVertex(ANOTHER_POINT_INSIDE_EXISTING_AREA)
+
+    viewModel.onButtonClick(ButtonAction.ADD_POINT)
+    advanceUntilIdle()
+
+    assertThat(viewModel.pendingOverlapAction.value).isNull()
+    assertThat(viewModel.getLastVertex()).isEqualTo(ANOTHER_POINT_INSIDE_EXISTING_AREA)
+    assertThat(viewModel.sessionState.value.isTooClose).isTrue()
+  }
+
+  @Test
+  fun `ADD_POINT warns again after undoing the accepted overlap`() = runWithTestDispatcher {
+    addExistingArea()
+    setupViewModel(task = ADD_LOI_TASK)
+    awaitExistingAreas()
+    updateLastVertex(WEST_OF_EXISTING_AREA)
+    viewModel.onButtonClick(ButtonAction.ADD_POINT)
+    updateLastVertex(INSIDE_EXISTING_AREA)
+    viewModel.onButtonClick(ButtonAction.ADD_POINT)
+    viewModel.confirmOverlap()
+    viewModel.removeLastVertex()
+    updateLastVertex(EAST_OF_EXISTING_AREA)
+
+    viewModel.onButtonClick(ButtonAction.ADD_POINT)
+    advanceUntilIdle()
+
+    assertThat(viewModel.pendingOverlapAction.value).isEqualTo(ButtonAction.ADD_POINT)
+  }
+
   private fun assertGeometry(
     expectedVerticesCount: Int,
     isLineString: Boolean = false,
@@ -729,6 +884,24 @@ class DrawAreaTaskViewModelTest : BaseHiltTest() {
     viewModel.updateLastVertexAndMaybeCompletePolygon(coordinate) { _, _ -> distanceInPixels }
   }
 
+  private suspend fun awaitExistingAreas() = viewModel.existingAreas.filterNotNull().first()
+
+  private suspend fun addExistingArea(job: Job = JOB) {
+    localSurveyStore.insertOrUpdateSurvey(
+      FakeDataGenerator.newSurvey(
+        id = SURVEY_ID,
+        jobMap = mapOf(JOB.id to JOB, OTHER_JOB.id to OTHER_JOB),
+      )
+    )
+    localLoiStore.merge(
+      FakeDataGenerator.newLocationOfInterest(
+        surveyId = SURVEY_ID,
+        job = job,
+        geometry = EXISTING_AREA,
+      )
+    )
+  }
+
   private fun setupViewModel(job: Job = JOB, task: Task = TASK, taskData: TaskData? = null) {
     viewModel.initialize(
       job = job,
@@ -740,7 +913,7 @@ class DrawAreaTaskViewModelTest : BaseHiltTest() {
 
           override fun isLastWithValue(taskData: TaskData?) = false
         },
-      surveyId = "survey_id",
+      surveyId = SURVEY_ID,
       eventReporter = {},
     )
   }
@@ -760,5 +933,33 @@ class DrawAreaTaskViewModelTest : BaseHiltTest() {
         isRequired = false,
       )
     private val JOB = Job("job", Style("#112233"))
+
+    private const val SURVEY_ID = "survey_id"
+    private val ADD_LOI_TASK = TASK.copy(isAddLoiTask = true)
+    private val OTHER_JOB = Job("other_job", Style("#445566"))
+
+    private val EXISTING_AREA =
+      Polygon(
+        LinearRing(
+          listOf(
+            Coordinates(50.0, 50.0),
+            Coordinates(50.0, 60.0),
+            Coordinates(60.0, 60.0),
+            Coordinates(60.0, 50.0),
+            Coordinates(50.0, 50.0),
+          )
+        )
+      )
+    private val INSIDE_EXISTING_AREA = Coordinates(55.0, 55.0)
+    private val ANOTHER_POINT_INSIDE_EXISTING_AREA = Coordinates(57.0, 57.0)
+    private val WEST_OF_EXISTING_AREA = Coordinates(55.0, 45.0)
+    private val EAST_OF_EXISTING_AREA = Coordinates(55.0, 65.0)
+    private val ENCLOSING_AREA =
+      listOf(
+        Coordinates(40.0, 40.0),
+        Coordinates(40.0, 70.0),
+        Coordinates(70.0, 70.0),
+        Coordinates(70.0, 40.0),
+      )
   }
 }

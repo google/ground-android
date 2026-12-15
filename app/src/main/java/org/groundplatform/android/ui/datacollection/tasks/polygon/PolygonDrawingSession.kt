@@ -16,6 +16,7 @@
 package org.groundplatform.android.ui.datacollection.tasks.polygon
 
 import org.groundplatform.domain.model.geometry.Coordinates
+import org.groundplatform.domain.model.geometry.Polygon
 
 /** Encapsulates the state and basic operations for a polygon drawing session. */
 interface PolygonDrawingSession {
@@ -69,6 +70,12 @@ interface PolygonDrawingSession {
    * @return true if self-intersection was detected, false otherwise.
    */
   fun checkVertexIntersection(): Boolean
+
+  /** Whether committing the tentative vertex would overlap [areas], unless already accepted. */
+  fun tentativeVertexOverlaps(areas: List<Polygon>, currentCameraTarget: Coordinates?): Boolean
+
+  /** Silences overlap checks until the tentative vertex, once committed, is undone. */
+  fun acceptTentativeVertexOverlap(currentCameraTarget: Coordinates?)
 
   /**
    * Validates if the polygon can be completed.

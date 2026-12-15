@@ -71,6 +71,7 @@ fun DrawAreaTaskScreen(
 ) {
   val taskActionButtonsStates by viewModel.taskActionButtonStates.collectAsStateWithLifecycle()
   val showSelfIntersectionDialog by viewModel.showSelfIntersectionDialog
+  val pendingOverlapAction by viewModel.pendingOverlapAction
   val showInstructionsDialog by viewModel.showInstructionsDialog.collectAsStateWithLifecycle()
   val polygonArea by viewModel.polygonArea.observeAsState()
   val context = LocalContext.current
@@ -91,12 +92,15 @@ fun DrawAreaTaskScreen(
     taskActionButtonsStates = taskActionButtonsStates,
     showInstructionsDialog = showInstructionsDialog,
     showSelfIntersectionDialog = showSelfIntersectionDialog,
+    showOverlapDialog = pendingOverlapAction != null,
     shouldShowLoiNameDialog = shouldShowLoiNameDialog,
     loiName = loiName,
     onButtonClicked = { viewModel.onButtonClick(it) },
     onLoiNameAction = onLoiNameAction,
     onInstructionsDismiss = { viewModel.dismissDrawAreaInstructions() },
     onDismissSelfIntersectionDialog = { viewModel.showSelfIntersectionDialog.value = false },
+    onConfirmOverlap = { viewModel.confirmOverlap() },
+    onCancelOverlap = { viewModel.cancelOverlap() },
     mapContent = mapContent,
   )
 }
@@ -109,12 +113,15 @@ fun DrawAreaTaskScreen(
  * @param taskActionButtonsStates The states of the action buttons.
  * @param showInstructionsDialog Whether to show the instructions' dialog.
  * @param showSelfIntersectionDialog Whether to show the self-intersection warning dialog.
+ * @param showOverlapDialog Whether to show the overlap warning dialog.
  * @param shouldShowLoiNameDialog Whether to show the dialog for setting the LOI name.
  * @param loiName Value to be prepopulated in the LOI name dialog.
  * @param onButtonClicked Callback when a button with a [ButtonAction] is clicked.
  * @param onLoiNameAction Callback when user interacts with the LOI name dialog.
  * @param onInstructionsDismiss Callback when user dismisses the instructions' dialog.
  * @param onDismissSelfIntersectionDialog Callback when the self-intersection dialog is dismissed.
+ * @param onConfirmOverlap Callback when the user chooses to continue despite the overlap.
+ * @param onCancelOverlap Callback when the overlap warning is cancelled or dismissed.
  * @param mapContent Composable for rendering the map.
  */
 @Composable
@@ -124,12 +131,15 @@ private fun DrawAreaTaskContent(
   taskActionButtonsStates: List<ButtonActionState>,
   showInstructionsDialog: Boolean,
   showSelfIntersectionDialog: Boolean,
+  showOverlapDialog: Boolean,
   shouldShowLoiNameDialog: Boolean,
   loiName: String,
   onButtonClicked: (ButtonAction) -> Unit,
   onLoiNameAction: (LoiNameAction) -> Unit,
   onInstructionsDismiss: () -> Unit,
   onDismissSelfIntersectionDialog: () -> Unit,
+  onConfirmOverlap: () -> Unit,
+  onCancelOverlap: () -> Unit,
   mapContent: @Composable () -> Unit,
 ) {
   TaskScreen(
@@ -159,7 +169,19 @@ private fun DrawAreaTaskContent(
       onConfirmClicked = onDismissSelfIntersectionDialog,
     )
   }
+
+  if (showOverlapDialog) {
+    ConfirmationDialog(
+      title = R.string.polygon_overlap_dialog_title,
+      description = R.string.polygon_overlap_dialog_message,
+      confirmButtonText = R.string.polygon_overlap_dialog_positive_button,
+      onConfirmClicked = onConfirmOverlap,
+      onDismiss = onCancelOverlap,
+    )
+  }
 }
+
+private const val PREVIEW_TASK_LABEL = "Task for drawing a polygon"
 
 @Preview(showBackground = true)
 @Composable
@@ -167,7 +189,7 @@ private fun DrawAreaTaskContent(
 private fun DrawAreaTaskScreenInstructionsPreview() {
   AppTheme {
     DrawAreaTaskContent(
-      taskLabel = "Task for drawing a polygon",
+      taskLabel = PREVIEW_TASK_LABEL,
       taskActionButtonsStates =
         listOf(
           ButtonActionState(ButtonAction.PREVIOUS, isEnabled = true, isVisible = true),
@@ -179,12 +201,15 @@ private fun DrawAreaTaskScreenInstructionsPreview() {
         ),
       showInstructionsDialog = true,
       showSelfIntersectionDialog = false,
+      showOverlapDialog = false,
       shouldShowLoiNameDialog = false,
       loiName = "",
       onButtonClicked = {},
       onLoiNameAction = {},
       onInstructionsDismiss = {},
       onDismissSelfIntersectionDialog = {},
+      onConfirmOverlap = {},
+      onCancelOverlap = {},
       mapContent = {},
     )
   }
@@ -196,7 +221,7 @@ private fun DrawAreaTaskScreenInstructionsPreview() {
 private fun DrawAreaTaskScreenSelfIntersectionPreview() {
   AppTheme {
     DrawAreaTaskContent(
-      taskLabel = "Task for drawing a polygon",
+      taskLabel = PREVIEW_TASK_LABEL,
       taskActionButtonsStates =
         listOf(
           ButtonActionState(ButtonAction.PREVIOUS, isEnabled = true, isVisible = true),
@@ -208,12 +233,47 @@ private fun DrawAreaTaskScreenSelfIntersectionPreview() {
         ),
       showInstructionsDialog = false,
       showSelfIntersectionDialog = true,
+      showOverlapDialog = false,
       shouldShowLoiNameDialog = false,
       loiName = "",
       onButtonClicked = {},
       onLoiNameAction = {},
       onInstructionsDismiss = {},
       onDismissSelfIntersectionDialog = {},
+      onConfirmOverlap = {},
+      onCancelOverlap = {},
+      mapContent = {},
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+@ExcludeFromJacocoGeneratedReport
+private fun DrawAreaTaskScreenOverlapPreview() {
+  AppTheme {
+    DrawAreaTaskContent(
+      taskLabel = PREVIEW_TASK_LABEL,
+      taskActionButtonsStates =
+        listOf(
+          ButtonActionState(ButtonAction.PREVIOUS, isEnabled = true, isVisible = true),
+          ButtonActionState(ButtonAction.SKIP, isEnabled = true, isVisible = true),
+          ButtonActionState(ButtonAction.UNDO, isEnabled = true, isVisible = true),
+          ButtonActionState(ButtonAction.REDO, isEnabled = false, isVisible = true),
+          ButtonActionState(ButtonAction.ADD_POINT, isEnabled = true, isVisible = true),
+          ButtonActionState(ButtonAction.COMPLETE, isEnabled = false, isVisible = false),
+        ),
+      showInstructionsDialog = false,
+      showSelfIntersectionDialog = false,
+      showOverlapDialog = true,
+      shouldShowLoiNameDialog = false,
+      loiName = "",
+      onButtonClicked = {},
+      onLoiNameAction = {},
+      onInstructionsDismiss = {},
+      onDismissSelfIntersectionDialog = {},
+      onConfirmOverlap = {},
+      onCancelOverlap = {},
       mapContent = {},
     )
   }
