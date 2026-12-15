@@ -17,6 +17,8 @@ package org.groundplatform.android.ui.datacollection.tasks.polygon
 
 import com.google.common.truth.Truth.assertThat
 import org.groundplatform.domain.model.geometry.Coordinates
+import org.groundplatform.domain.model.geometry.LinearRing
+import org.groundplatform.domain.model.geometry.Polygon
 import org.junit.Before
 import org.junit.Test
 
@@ -265,6 +267,91 @@ class PolygonDrawingSessionTest {
     assertThat(session.state.hasSelfIntersection).isFalse()
   }
 
+  @Test
+  fun `tentativeVertexOverlaps is false when there are no areas`() {
+    session.updateTentativeVertex(INSIDE_AREA) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+
+    assertThat(session.tentativeVertexOverlaps(emptyList(), null)).isFalse()
+  }
+
+  @Test
+  fun `tentativeVertexOverlaps is true when the tentative vertex is inside an area`() {
+    session.updateTentativeVertex(INSIDE_AREA) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+
+    assertThat(session.tentativeVertexOverlaps(listOf(AREA), null)).isTrue()
+  }
+
+  @Test
+  fun `tentativeVertexOverlaps is false when the tentative vertex is clear of all areas`() {
+    session.updateTentativeVertex(COORDINATE_1) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+
+    assertThat(session.tentativeVertexOverlaps(listOf(AREA), null)).isFalse()
+  }
+
+  @Test
+  fun `tentativeVertexOverlaps is true when the edge to the tentative vertex crosses an area`() {
+    session.updateTentativeVertex(WEST_OF_AREA) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+    session.commitTentativeVertex(null)
+    session.updateTentativeVertex(EAST_OF_AREA) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+
+    assertThat(session.tentativeVertexOverlaps(listOf(AREA), null)).isTrue()
+  }
+
+  @Test
+  fun `tentativeVertexOverlaps falls back to the camera target without a tentative vertex`() {
+    assertThat(session.tentativeVertexOverlaps(listOf(AREA), INSIDE_AREA)).isTrue()
+    assertThat(session.tentativeVertexOverlaps(listOf(AREA), COORDINATE_1)).isFalse()
+  }
+
+  @Test
+  fun `tentativeVertexOverlaps is false without a tentative vertex or camera target`() {
+    assertThat(session.tentativeVertexOverlaps(listOf(AREA), null)).isFalse()
+  }
+
+  @Test
+  fun `tentativeVertexOverlaps does not modify the drawing`() {
+    session.setVertices(listOf(COORDINATE_1, INSIDE_AREA))
+
+    session.tentativeVertexOverlaps(listOf(AREA), null)
+
+    assertThat(session.vertices).containsExactly(COORDINATE_1, INSIDE_AREA).inOrder()
+  }
+
+  @Test
+  fun `tentativeVertexOverlaps is false for later vertices once an overlap is accepted`() {
+    drawAcceptedOverlap()
+    session.updateTentativeVertex(EAST_OF_AREA) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+
+    assertThat(session.tentativeVertexOverlaps(listOf(AREA), null)).isFalse()
+  }
+
+  @Test
+  fun `tentativeVertexOverlaps is true again once the accepted vertex is undone`() {
+    drawAcceptedOverlap()
+    session.removeLastVertex()
+    session.updateTentativeVertex(EAST_OF_AREA) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+
+    assertThat(session.tentativeVertexOverlaps(listOf(AREA), null)).isTrue()
+  }
+
+  @Test
+  fun `tentativeVertexOverlaps is false again once the accepted vertex is redone`() {
+    drawAcceptedOverlap()
+    session.removeLastVertex()
+    session.redoLastVertex()
+    session.updateTentativeVertex(EAST_OF_AREA) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+
+    assertThat(session.tentativeVertexOverlaps(listOf(AREA), null)).isFalse()
+  }
+
+  private fun drawAcceptedOverlap() {
+    session.updateTentativeVertex(WEST_OF_AREA) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+    session.commitTentativeVertex(null)
+    session.updateTentativeVertex(INSIDE_AREA) { _, _ -> DISTANCE_ABOVE_THRESHOLD }
+    session.acceptTentativeVertexOverlap(null)
+    session.commitTentativeVertex(null)
+  }
+
   companion object {
     private const val DISTANCE_BELOW_THRESHOLD = 20.0
     private const val DISTANCE_ABOVE_THRESHOLD = 30.0
@@ -278,5 +365,21 @@ class PolygonDrawingSessionTest {
     private val C2 = Coordinates(10.0, 10.0)
     private val C3 = Coordinates(10.0, 0.0)
     private val C4 = Coordinates(0.0, 10.0)
+
+    private val AREA =
+      Polygon(
+        LinearRing(
+          listOf(
+            Coordinates(50.0, 50.0),
+            Coordinates(50.0, 60.0),
+            Coordinates(60.0, 60.0),
+            Coordinates(60.0, 50.0),
+            Coordinates(50.0, 50.0),
+          )
+        )
+      )
+    private val INSIDE_AREA = Coordinates(55.0, 55.0)
+    private val WEST_OF_AREA = Coordinates(55.0, 45.0)
+    private val EAST_OF_AREA = Coordinates(55.0, 65.0)
   }
 }

@@ -20,6 +20,8 @@ import kotlinx.collections.immutable.toImmutableList
 import org.groundplatform.android.ui.datacollection.tasks.polygon.PolygonDrawingSession.Companion.DISTANCE_THRESHOLD_DP
 import org.groundplatform.domain.model.geometry.Coordinates
 import org.groundplatform.domain.model.geometry.LineString
+import org.groundplatform.domain.model.geometry.Polygon
+import org.groundplatform.domain.util.isLastVertexOverlapping
 import org.groundplatform.domain.util.isSelfIntersecting
 
 class PolygonDrawingSessionImpl : PolygonDrawingSession {
@@ -29,6 +31,8 @@ class PolygonDrawingSessionImpl : PolygonDrawingSession {
    * Tentative vertex that follows the map center when drawing, `null` if the user hasn't started.
    */
   private var cursor: Coordinates? = null
+
+  private var acceptedOverlapPath: List<Coordinates> = listOf()
 
   private var _isTooClose: Boolean = false
   private var _isMarkedComplete: Boolean = false
@@ -95,6 +99,25 @@ class PolygonDrawingSessionImpl : PolygonDrawingSession {
     }
     return intersected
   }
+
+  override fun tentativeVertexOverlaps(
+    areas: List<Polygon>,
+    currentCameraTarget: Coordinates?,
+  ): Boolean {
+    val candidate = cursor ?: currentCameraTarget ?: return false
+    val path = committedVertices + candidate
+    return !isOverlapAccepted() && areas.any { isLastVertexOverlapping(path, it) }
+  }
+
+  override fun acceptTentativeVertexOverlap(currentCameraTarget: Coordinates?) {
+    val candidate = cursor ?: currentCameraTarget ?: return
+    acceptedOverlapPath = committedVertices + candidate
+  }
+
+  private fun isOverlapAccepted(): Boolean =
+    acceptedOverlapPath.isNotEmpty() &&
+      committedVertices.size >= acceptedOverlapPath.size &&
+      committedVertices.subList(0, acceptedOverlapPath.size) == acceptedOverlapPath
 
   override fun isValidPolygon(): Boolean =
     LineString(vertices).isClosed() && !isSelfIntersecting(vertices)
