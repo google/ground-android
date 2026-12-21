@@ -20,6 +20,7 @@
   <string name="pdf_details_site">ទីតាំង: %1$s</string>
   <string name="pdf_details_data_collector">អ្នកប្រមូលទិន្នន័យ: %1$s</string>
   <string name="scan_this_qr_to_download_geojson">ស្កេន QR កូដនេះ ដើម្បីមើល GeoJSON</string>
+  <string name="qr_code_content_too_large">ទីតាំងនេះធំពេក មិនអាចចែករំលែកជា QR កូដបានទេ</string>
   <string name="other">ផ្សេងៗ</string>
   <string name="skipped">រំលង</string>
   <string name="pdf_altitude">កម្ពស់៖ %1$sm</string>

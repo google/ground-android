@@ -40,11 +40,15 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import ground_android.core.ui.generated.resources.Res
+import ground_android.core.ui.generated.resources.qr_code_content_too_large
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.groundplatform.ui.theme.sizes
+import org.jetbrains.compose.resources.stringResource
 
 @VisibleForTesting const val TEST_TAG_GROUND_QR_CODE = "TEST_TAG_GROUND_QR_CODE"
 
@@ -60,11 +64,13 @@ fun GroundQrCode(
   val fitsLogo = remember(content) { fitsLogoCapacity(content) }
   val showLogo = centerLogoPainter != null && fitsLogo
 
+  // Null while encoding. Encoding fails when the content exceeds the QR code capacity, e.g. the
+  // GeoJSON of an area with many vertices or properties.
   val qrBitmap by
-    produceState<ImageBitmap?>(initialValue = null, key1 = content, key2 = showLogo) {
+    produceState<Result<ImageBitmap>?>(initialValue = null, key1 = content, key2 = showLogo) {
       value =
         withContext(Dispatchers.Default) {
-          encodeQrBitmap(content = content, useHighEcc = showLogo)
+          runCatching { encodeQrBitmap(content = content, useHighEcc = showLogo) }
         }
     }
 
@@ -77,38 +83,68 @@ fun GroundQrCode(
       style = MaterialTheme.typography.titleMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Box(modifier = modifier.aspectRatio(1f).sizeIn(minWidth = 142.dp, minHeight = 142.dp)) {
-      qrBitmap?.let {
-        Image(
-          modifier = Modifier.align(Alignment.Center).fillMaxSize(),
-          bitmap = it,
-          contentDescription = contentDescription,
-          contentScale = ContentScale.Fit,
-        )
-        if (showLogo) {
-          Image(
-            painter = centerLogoPainter,
-            contentDescription = null,
-            modifier = Modifier.align(Alignment.Center).fillMaxSize(LOGO_SIZE_FRACTION),
-          )
-        }
-      }
-        ?: run {
-          CircularProgressIndicator(
-            modifier =
-              Modifier.size(MaterialTheme.sizes.progressIndicatorSize).align(Alignment.Center),
-            color = MaterialTheme.colorScheme.primary,
-            strokeWidth = MaterialTheme.sizes.progressIndicatorStrokeWidth,
-          )
-        }
+    if (qrBitmap?.isFailure == true) {
+      QrCodeUnavailable()
+    } else {
+      QrCodeImage(
+        modifier = modifier,
+        qrBitmap = qrBitmap?.getOrNull(),
+        contentDescription = contentDescription,
+        centerLogoPainter = centerLogoPainter.takeIf { showLogo },
+      )
+      Text(
+        text = footer,
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.Normal,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
-    Text(
-      text = footer,
-      style = MaterialTheme.typography.bodySmall,
-      fontWeight = FontWeight.Normal,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
   }
+}
+
+@Composable
+private fun QrCodeImage(
+  modifier: Modifier,
+  qrBitmap: ImageBitmap?,
+  contentDescription: String,
+  centerLogoPainter: Painter?,
+) {
+  Box(modifier = modifier.aspectRatio(1f).sizeIn(minWidth = 142.dp, minHeight = 142.dp)) {
+    qrBitmap?.let {
+      Image(
+        modifier = Modifier.align(Alignment.Center).fillMaxSize(),
+        bitmap = it,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Fit,
+      )
+      centerLogoPainter?.let { logo ->
+        Image(
+          painter = logo,
+          contentDescription = null,
+          modifier = Modifier.align(Alignment.Center).fillMaxSize(LOGO_SIZE_FRACTION),
+        )
+      }
+    }
+      ?: run {
+        CircularProgressIndicator(
+          modifier =
+            Modifier.size(MaterialTheme.sizes.progressIndicatorSize).align(Alignment.Center),
+          color = MaterialTheme.colorScheme.primary,
+          strokeWidth = MaterialTheme.sizes.progressIndicatorStrokeWidth,
+        )
+      }
+  }
+}
+
+@Composable
+private fun QrCodeUnavailable() {
+  Text(
+    modifier = Modifier.padding(vertical = 16.dp),
+    text = stringResource(Res.string.qr_code_content_too_large),
+    style = MaterialTheme.typography.bodyMedium,
+    textAlign = TextAlign.Center,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
 }
 
 @Preview

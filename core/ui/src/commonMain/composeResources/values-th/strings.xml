@@ -20,6 +20,7 @@
   <string name="pdf_details_site">ไซต์: %1$s</string>
   <string name="pdf_details_data_collector">ผู้เก็บข้อมูล: %1$s</string>
   <string name="scan_this_qr_to_download_geojson">สแกนคิวอาร์โค้ดนี้เพื่อดู GeoJSON</string>
+  <string name="qr_code_content_too_large">ตำแหน่งนี้ใหญ่เกินกว่าจะแชร์เป็นคิวอาร์โค้ดได้</string>
   <string name="other">อื่น ๆ</string>
   <string name="skipped">ข้าม</string>
   <string name="pdf_altitude">ความสูง: %1$s ม.</string>
