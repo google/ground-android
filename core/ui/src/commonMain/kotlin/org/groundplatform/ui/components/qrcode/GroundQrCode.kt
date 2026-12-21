@@ -70,7 +70,11 @@ fun GroundQrCode(
     produceState<Result<ImageBitmap>?>(initialValue = null, key1 = content, key2 = showLogo) {
       value =
         withContext(Dispatchers.Default) {
-          runCatching { encodeQrBitmap(content = content, useHighEcc = showLogo) }
+          try {
+            Result.success(encodeQrBitmap(content = content, useHighEcc = showLogo))
+          } catch (e: Exception) {
+            Result.failure(e)
+          }
         }
     }
 
@@ -87,7 +91,6 @@ fun GroundQrCode(
       QrCodeUnavailable()
     } else {
       QrCodeImage(
-        modifier = modifier,
         qrBitmap = qrBitmap?.getOrNull(),
         contentDescription = contentDescription,
         centerLogoPainter = centerLogoPainter.takeIf { showLogo },
@@ -104,12 +107,11 @@ fun GroundQrCode(
 
 @Composable
 private fun QrCodeImage(
-  modifier: Modifier,
   qrBitmap: ImageBitmap?,
   contentDescription: String,
   centerLogoPainter: Painter?,
 ) {
-  Box(modifier = modifier.aspectRatio(1f).sizeIn(minWidth = 142.dp, minHeight = 142.dp)) {
+  Box(modifier = Modifier.aspectRatio(1f).sizeIn(minWidth = 142.dp, minHeight = 142.dp)) {
     qrBitmap?.let {
       Image(
         modifier = Modifier.align(Alignment.Center).fillMaxSize(),
