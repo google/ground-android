@@ -17,11 +17,13 @@ package org.groundplatform.android.ui.home.mapcontainer.jobs
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import ground_android.core.ui.generated.resources.Res
+import ground_android.core.ui.generated.resources.qr_code_content_too_large
 import ground_android.core.ui.generated.resources.scan_this_qr_to_download_geojson
 import ground_android.core.ui.generated.resources.share
 import kotlinx.serialization.json.JsonArray
@@ -61,6 +63,25 @@ class ShareLocationModalTest {
       .performScrollTo()
       .assertIsDisplayed()
     composeTestRule.onNodeWithText(getString(R.string.close)).performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `Shows a message instead of the QR code when the geometry is too large to encode`() {
+    composeTestRule.setContent {
+      AppTheme {
+        ShareLocationModal(loiReport = LARGE_LOI_REPORT, onDismiss = {}, onLoiReportAction = {})
+      }
+    }
+
+    val message = getString(Res.string.qr_code_content_too_large)
+    // The QR code is encoded off the main thread, which the test rule doesn't wait for.
+    composeTestRule.waitUntil {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+    composeTestRule
+      .onNodeWithText(getString(Res.string.scan_this_qr_to_download_geojson))
+      .assertDoesNotExist()
   }
 
   @Test
@@ -175,6 +196,32 @@ class ShareLocationModalTest {
             )
           ),
         submissionDetails = null,
+      )
+
+    /** A line with enough vertices that its GeoJSON exceeds the capacity of a QR code. */
+    val LARGE_LOI_REPORT =
+      LOI_REPORT.copy(
+        geoJson =
+          JsonObject(
+            mapOf(
+              "type" to JsonPrimitive("Feature"),
+              "properties" to JsonObject(mapOf("name" to JsonPrimitive(LOI_NAME))),
+              "geometry" to
+                JsonObject(
+                  mapOf(
+                    "type" to JsonPrimitive("LineString"),
+                    "coordinates" to
+                      JsonArray(
+                        List(200) {
+                          JsonArray(
+                            listOf(JsonPrimitive(-122.123456 + it), JsonPrimitive(37.123456))
+                          )
+                        }
+                      ),
+                  )
+                ),
+            )
+          )
       )
   }
 }
