@@ -338,16 +338,17 @@ internal constructor(
     }
   }
 
-  private suspend fun Set<LocationOfInterest>.toFeatures(): Set<Feature> = map {
-    it.toFeature()
+  private suspend fun Set<LocationOfInterest>.toFeatures(): Set<Feature> {
+    val surveyId = firstOrNull()?.surveyId ?: return setOf()
+    val pendingCounts = submissionRepository.getPendingSubmissionCounts(surveyId)
+    return map { it.toFeature(it.submissionCount + (pendingCounts[it.id] ?: 0)) }.toPersistentSet()
   }
-    .toPersistentSet()
 
-  private suspend fun LocationOfInterest.toFeature() =
+  private fun LocationOfInterest.toFeature(totalSubmissionCount: Int) =
     Feature(
       id = id,
       type = Feature.Type.LOCATION_OF_INTEREST,
-      flag = submissionRepository.getTotalSubmissionCount(this) > 0,
+      flag = totalSubmissionCount > 0,
       geometry = geometry,
       style = Feature.Style(job.getDefaultColor()),
       clusterable = true,

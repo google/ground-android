@@ -70,6 +70,12 @@ interface LocalSubmissionStore : LocalMutationStore<SubmissionMutation, Submissi
 
   suspend fun getPendingDeleteCount(loiId: String): Int
 
+  /**
+   * Returns the net number of submissions waiting to be uploaded (creates minus deletes) by LOI ID.
+   * LOIs without pending submissions are omitted.
+   */
+  suspend fun getPendingSubmissionCounts(surveyId: String): Map<String, Int>
+
   /** Fetches the draft submission for the given UUID from local database. */
   suspend fun getDraftSubmission(draftSubmissionId: String, survey: Survey): DraftSubmission?
 

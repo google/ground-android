@@ -169,6 +169,17 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
     }
 
   @Test
+  fun `map features are flagged when the LOI has submissions`() = runWithTestDispatcher {
+    storedLois.value =
+      setOf(LOCATION_OF_INTEREST, LOCATION_OF_INTEREST.copy(id = "submitted", submissionCount = 1))
+
+    val features = viewModel.mapLoiFeatures.first()
+
+    assertThat(features.associate { it.tag.id to it.flag })
+      .containsExactly(LOCATION_OF_INTEREST.id, false, "submitted", true)
+  }
+
+  @Test
   fun `deleteLoi deletes the loi and deselects it`() = runWithTestDispatcher {
     viewModel.onFeatureClicked(setOf(LOCATION_OF_INTEREST_FEATURE))
     assertThat(viewModel.featureClicked.value).isNotNull()

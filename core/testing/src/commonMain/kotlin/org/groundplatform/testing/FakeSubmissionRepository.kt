@@ -76,6 +76,8 @@ class FakeSubmissionRepository : SubmissionRepositoryInterface {
 
   override suspend fun getPendingCreateCount(loiId: String): Int = pendingCreateCount
 
+  override suspend fun getPendingSubmissionCounts(surveyId: String): Map<String, Int> = emptyMap()
+
   override suspend fun getSubmissions(loi: LocationOfInterest): List<Submission> = submissions
 
   data class SaveSubmissionParams(
