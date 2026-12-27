@@ -22,7 +22,6 @@ import org.groundplatform.domain.model.SurveySyncMode
 import org.groundplatform.domain.model.geometry.Geometry
 import org.groundplatform.domain.model.job.Job
 import org.groundplatform.domain.model.locationofinterest.LocationOfInterest
-import org.groundplatform.domain.model.map.Bounds
 import org.groundplatform.domain.model.mutation.LocationOfInterestMutation
 import org.groundplatform.domain.repository.LocationOfInterestRepositoryInterface
 
@@ -66,9 +65,6 @@ class FakeLocationOfInterestRepository : LocationOfInterestRepositoryInterface {
 
   override fun getValidLois(survey: Survey): Flow<Set<LocationOfInterest>> =
     flowOf(setOf(offlineLoi))
-
-  override fun getWithinBounds(survey: Survey, bounds: Bounds): Flow<List<LocationOfInterest>> =
-    flowOf(listOf(offlineLoi))
 
   override suspend fun deleteLoi(loi: LocationOfInterest) {
     /* Nothing to do */

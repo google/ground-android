@@ -16,14 +16,17 @@
 
 package org.groundplatform.android.ui.home.mapcontainer
 
+import android.os.Looper
 import com.google.common.truth.Truth.assertThat
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.UninstallModules
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.groundplatform.android.BaseHiltTest
 import org.groundplatform.android.FakeData.ADHOC_JOB
@@ -61,6 +64,7 @@ import org.mockito.Mockito.verify
 import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltAndroidTest
@@ -73,6 +77,10 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
   @Inject lateinit var userRepository: UserRepositoryInterface
   @Inject lateinit var activateSurvey: ActivateSurveyUseCase
   @BindValue @Mock lateinit var loiRepository: LocationOfInterestRepositoryInterface
+
+  private var siteReads = 0
+  private val storedLois = MutableStateFlow(setOf(LOCATION_OF_INTEREST))
+  private val validLois = storedLois.onStart { siteReads++ }
 
   @Before
   override fun setUp() {
@@ -87,10 +95,9 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
       remoteDataStore.predefinedLois = listOf(LOCATION_OF_INTEREST)
       // Activating a survey syncs its LOIs, and the sync reports back where it left off.
       whenever(loiRepository.syncLocationsOfInterest(any(), any())).thenReturn(0L)
+      whenever(loiRepository.getValidLois(any())).thenReturn(validLois)
       activateSurvey(SURVEY.id)
       advanceUntilIdle()
-      whenever(loiRepository.getWithinBounds(SURVEY, BOUNDS))
-        .thenReturn(flowOf(listOf(LOCATION_OF_INTEREST)))
       whenever(loiRepository.getOfflineLoi(any(), any())).thenReturn(LOCATION_OF_INTEREST)
       viewModel.onMapCameraMoved(CAMERA_POSITION)
       advanceUntilIdle()
@@ -124,8 +131,7 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
   @Test
   fun `job card shows the LOI area in the user's measurement units`() = runWithTestDispatcher {
     val areaLoi = LOCATION_OF_INTEREST.copy(geometry = ONE_HECTARE_POLYGON)
-    whenever(loiRepository.getWithinBounds(SURVEY, BOUNDS)).thenReturn(flowOf(listOf(areaLoi)))
-    viewModel.onMapCameraMoved(CAMERA_POSITION)
+    storedLois.value = setOf(areaLoi)
     advanceUntilIdle()
 
     viewModel.onFeatureClicked(
@@ -136,6 +142,31 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
 
     assertThat((state as JobMapComponentState.LoiSelected).loi.formattedArea).isEqualTo("1.00 ha")
   }
+
+  @Test
+  fun `moving the camera updates the LOIs in view without reading them again`() =
+    runWithTestDispatcher {
+      val features = viewModel.mapLoiFeatures.launchIn(this)
+      val states = viewModel.jobMapComponentState.launchIn(this)
+      suspend fun stateAfterClickingLoiWithin(bounds: Bounds): JobMapComponentState {
+        viewModel.onMapCameraMoved(CAMERA_POSITION.copy(bounds = bounds))
+        shadowOf(Looper.getMainLooper()).idle()
+        advanceUntilIdle()
+        viewModel.onFeatureClicked(setOf(LOCATION_OF_INTEREST_FEATURE))
+        return viewModel.processJobMapComponentState().first()
+      }
+
+      assertThat(stateAfterClickingLoiWithin(BOUNDS))
+        .isInstanceOf(JobMapComponentState.LoiSelected::class.java)
+      assertThat(stateAfterClickingLoiWithin(BOUNDS_WITHOUT_LOIS))
+        .isInstanceOf(JobMapComponentState.AddLoiButton::class.java)
+      assertThat(stateAfterClickingLoiWithin(BOUNDS))
+        .isInstanceOf(JobMapComponentState.LoiSelected::class.java)
+      assertThat(siteReads).isEqualTo(1)
+
+      features.cancel()
+      states.cancel()
+    }
 
   @Test
   fun `deleteLoi deletes the loi and deselects it`() = runWithTestDispatcher {
@@ -322,7 +353,7 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
   fun `showDataCollectionHint emits ShowInfo for read-only survey with no LOIs`() =
     runWithTestDispatcher {
       val readOnlySurvey = SURVEY.copy(id = "READ_ONLY_SURVEY", jobMap = mapOf(JOB.id to JOB))
-      whenever(loiRepository.getValidLois(readOnlySurvey)).thenReturn(flowOf(setOf()))
+      whenever(loiRepository.hasValidLois(readOnlySurvey.id)).thenReturn(false)
       remoteDataStore.surveys = listOf(readOnlySurvey)
       activateSurvey(readOnlySurvey.id)
       advanceUntilIdle()
@@ -345,7 +376,8 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
   }
 
   companion object {
-    private val BOUNDS = Bounds(Coordinates(-20.0, -20.0), Coordinates(-10.0, -10.0))
+    private val BOUNDS = Bounds(Coordinates(-1.0, -1.0), Coordinates(1.0, 1.0))
+    private val BOUNDS_WITHOUT_LOIS = Bounds(Coordinates(10.0, 10.0), Coordinates(20.0, 20.0))
     private val ONE_HECTARE_POLYGON =
       Polygon(
         LinearRing(

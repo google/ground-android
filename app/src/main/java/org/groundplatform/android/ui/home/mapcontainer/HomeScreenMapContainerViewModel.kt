@@ -25,6 +25,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.groundplatform.android.R
@@ -113,10 +115,23 @@ internal constructor(
    */
   val surveyUpdateFlow: Flow<SurveyProperties> =
     activeSurvey.filterNotNull().map { survey ->
-      val lois = loiRepository.getValidLois(survey).first()
       val addLoiPermitted = survey.jobs.any { job -> job.canDataCollectorsAddLois }
-      SurveyProperties(addLoiPermitted = addLoiPermitted, noLois = lois.isEmpty())
+      SurveyProperties(
+        addLoiPermitted = addLoiPermitted,
+        noLois = !loiRepository.hasValidLois(survey.id),
+      )
     }
+
+  /**
+   * Valid LOIs of the active survey. Shared so that a large survey is only read and held in memory
+   * once, and dropped when the map is no longer shown.
+   */
+  private val validLois: SharedFlow<Set<LocationOfInterest>> =
+    activeSurvey
+      .flatMapLatest { survey ->
+        if (survey == null) flowOf(setOf()) else loiRepository.getValidLois(survey)
+      }
+      .shareIn(viewModelScope, whileMapShown(replayExpirationMillis = 0), replay = 1)
 
   /** Set of [Feature] to render on the map. */
   val mapLoiFeatures: Flow<Set<Feature>>
@@ -151,29 +166,31 @@ internal constructor(
     // THIS SHOULD NOT BE CALLED ON CONFIG CHANGE
 
     @OptIn(FlowPreview::class)
-    mapLoiFeatures = activeSurvey.flatMapLatest {
-      if (it == null) flowOf(setOf())
-      else
-        getLocationOfInterestFeatures(it)
-          .debounce(1000.milliseconds)
-          .distinctUntilChanged()
-          .combine(selectedLoiIdFlow) { loiFeatures, selectedLoiId ->
-            updatedLoiSelectedStates(loiFeatures, selectedLoiId)
-          }
-    }
+    mapLoiFeatures =
+      validLois
+        .debounce(1000.milliseconds)
+        .map { it.toFeatures() }
+        .distinctUntilChanged()
+        .combine(selectedLoiIdFlow) { loiFeatures, selectedLoiId ->
+          updatedLoiSelectedStates(loiFeatures, selectedLoiId)
+        }
 
     isZoomedInFlow =
-      getCurrentCameraPosition().mapNotNull { it.zoomLevel }.map { it >= CLUSTERING_ZOOM_THRESHOLD }
+      getCurrentCameraPosition()
+        .mapNotNull { it.zoomLevel }
+        .map { it >= CLUSTERING_ZOOM_THRESHOLD }
+        .distinctUntilChanged()
 
     loisInViewport =
-      activeSurvey
-        .combine(isZoomedInFlow) { survey, isZoomedIn -> Pair(survey, isZoomedIn) }
-        .flatMapLatest { (survey, isZoomedIn) ->
-          val bounds = currentCameraPosition.value?.bounds
-          if (bounds == null || survey == null || !isZoomedIn) flowOf(listOf())
-          else loiRepository.getWithinBounds(survey, bounds)
+      isZoomedInFlow
+        .flatMapLatest { isZoomedIn ->
+          if (!isZoomedIn) flowOf(listOf())
+          else
+            validLois.combine(getCurrentCameraPosition().mapNotNull { it.bounds }) { lois, bounds ->
+              lois.filter { bounds.contains(it.geometry) }
+            }
         }
-        .stateIn(viewModelScope, SharingStarted.Lazily, listOf())
+        .stateIn(viewModelScope, whileMapShown(), listOf())
 
     adHocLoiJobs = activeSurvey.map { survey ->
       if (survey == null) listOf()
@@ -184,7 +201,7 @@ internal constructor(
       processJobMapComponentState()
         .stateIn(
           scope = viewModelScope,
-          started = SharingStarted.Lazily,
+          started = whileMapShown(),
           initialValue = JobMapComponentState.Hidden,
         )
   }
@@ -321,8 +338,10 @@ internal constructor(
     }
   }
 
-  private fun getLocationOfInterestFeatures(survey: Survey): Flow<Set<Feature>> =
-    loiRepository.getValidLois(survey).map { it.map { loi -> loi.toFeature() }.toPersistentSet() }
+  private suspend fun Set<LocationOfInterest>.toFeatures(): Set<Feature> = map {
+    it.toFeature()
+  }
+    .toPersistentSet()
 
   private suspend fun LocationOfInterest.toFeature() =
     Feature(
@@ -415,4 +434,8 @@ internal constructor(
       }
     }
   }
+
+  /** Keeps a flow active while the map is shown, and across configuration changes. */
+  private fun whileMapShown(replayExpirationMillis: Long = Long.MAX_VALUE) =
+    SharingStarted.WhileSubscribed(5_000, replayExpirationMillis)
 }
