@@ -259,7 +259,7 @@ internal constructor(
       val canUserSubmitData = userRepository.canUserSubmitData()
       val loiCard =
         loisInView
-          .firstOrNull { it.geometry == feature?.geometry }
+          .firstOrNull { it.id == feature?.tag?.id }
           ?.let { loi ->
             val canDelete = userRepository.canDeleteLoi(loi)
             val loiReport =

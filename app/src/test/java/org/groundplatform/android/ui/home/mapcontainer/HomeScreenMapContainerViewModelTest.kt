@@ -135,6 +135,23 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
   }
 
   @Test
+  fun `job card stays open when the shape of its LOI changes`() = runWithTestDispatcher {
+    val states = viewModel.jobMapComponentState.launchIn(this)
+    assertThat(stateAfterClicking(LOCATION_OF_INTEREST_FEATURE))
+      .isInstanceOf(JobMapComponentState.LoiSelected::class.java)
+
+    val updatedLoi = LOCATION_OF_INTEREST.copy(geometry = ONE_HECTARE_POLYGON)
+    storedLois.value = setOf(updatedLoi)
+    advanceUntilIdle()
+    shadowOf(Looper.getMainLooper()).idle()
+    advanceUntilIdle()
+
+    val state = viewModel.processJobMapComponentState().first()
+    assertThat((state as JobMapComponentState.LoiSelected).loi.loi).isEqualTo(updatedLoi)
+    states.cancel()
+  }
+
+  @Test
   fun `job card shows the LOI area in the user's measurement units`() = runWithTestDispatcher {
     val areaLoi = LOCATION_OF_INTEREST.copy(geometry = ONE_HECTARE_POLYGON)
     storedLois.value = setOf(areaLoi)

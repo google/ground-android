@@ -75,6 +75,9 @@ data class Feature(
   fun withSelected(newSelected: Boolean) =
     if (selected == newSelected) this else copy(selected = newSelected)
 
+  /** Whether the feature looks the same as [other] when drawn individually. */
+  fun looksLike(other: Feature): Boolean = copy(flag = other.flag) == other
+
   enum class VertexStyle {
     NONE,
     CIRCLE,
