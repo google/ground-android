@@ -18,30 +18,34 @@ package org.groundplatform.android.ui.home.mapcontainer
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.viewModelScope
 import javax.inject.Inject
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import org.groundplatform.android.R
+import org.groundplatform.android.di.coroutines.DefaultDispatcher
 import org.groundplatform.android.system.LocationManager
 import org.groundplatform.android.system.PermissionsManager
 import org.groundplatform.android.system.SettingsManager
@@ -91,6 +95,7 @@ internal constructor(
   private val getLoiReportUseCase: GetLoiReportUseCase,
   private val getUserSettingsUseCase: GetUserSettingsUseCase,
   private val loiReportExporter: LoiReportExporter,
+  @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) :
   BaseMapViewModel(
     locationManager,
@@ -129,7 +134,8 @@ internal constructor(
   private val validLois: SharedFlow<Set<LocationOfInterest>> =
     activeSurvey
       .flatMapLatest { survey ->
-        if (survey == null) flowOf(setOf()) else loiRepository.getValidLois(survey)
+        if (survey == null) flowOf(setOf())
+        else loiRepository.getValidLois(survey).flowOn(defaultDispatcher)
       }
       .shareIn(viewModelScope, whileMapShown(replayExpirationMillis = 0), replay = 1)
 
@@ -165,12 +171,16 @@ internal constructor(
   init {
     // THIS SHOULD NOT BE CALLED ON CONFIG CHANGE
 
-    @OptIn(FlowPreview::class)
     mapLoiFeatures =
       validLois
-        .debounce(1000.milliseconds)
-        .map { it.toFeatures() }
+        .conflate()
+        .transform {
+          emit(it.toFeatures())
+          // Limit how often the map is redrawn while LOIs keep changing, e.g. during a sync.
+          delay(1.seconds)
+        }
         .distinctUntilChanged()
+        .flowOn(defaultDispatcher)
         .combine(selectedLoiIdFlow) { loiFeatures, selectedLoiId ->
           updatedLoiSelectedStates(loiFeatures, selectedLoiId)
         }

@@ -17,16 +17,20 @@
 package org.groundplatform.android.ui.home.mapcontainer
 
 import android.os.Looper
+import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.UninstallModules
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.groundplatform.android.BaseHiltTest
 import org.groundplatform.android.FakeData.ADHOC_JOB
@@ -44,6 +48,7 @@ import org.groundplatform.android.system.auth.FakeAuthenticationManager
 import org.groundplatform.android.ui.home.mapcontainer.jobs.AdHocDataCollectionButtonData
 import org.groundplatform.android.ui.home.mapcontainer.jobs.JobMapComponentState
 import org.groundplatform.android.ui.home.mapcontainer.jobs.SelectedLoiSheetData
+import org.groundplatform.android.ui.map.Feature
 import org.groundplatform.domain.model.Survey
 import org.groundplatform.domain.model.geometry.Coordinates
 import org.groundplatform.domain.model.geometry.LinearRing
@@ -106,9 +111,7 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
 
   @Test
   fun `renders the job card when zoomed into LOI and clicked on`() = runWithTestDispatcher {
-    viewModel.onFeatureClicked(features = setOf(LOCATION_OF_INTEREST_FEATURE))
-    val state = viewModel.processJobMapComponentState().first()
-    advanceUntilIdle()
+    val state = stateAfterClicking(LOCATION_OF_INTEREST_FEATURE)
     val actualGeoJson = (state as JobMapComponentState.LoiSelected).loi.loiReport!!.geoJson
     assertThat(state)
       .isEqualTo(
@@ -132,13 +135,9 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
   fun `job card shows the LOI area in the user's measurement units`() = runWithTestDispatcher {
     val areaLoi = LOCATION_OF_INTEREST.copy(geometry = ONE_HECTARE_POLYGON)
     storedLois.value = setOf(areaLoi)
-    advanceUntilIdle()
 
-    viewModel.onFeatureClicked(
-      features = setOf(LOCATION_OF_INTEREST_FEATURE.copy(geometry = ONE_HECTARE_POLYGON))
-    )
-    val state = viewModel.processJobMapComponentState().first()
-    advanceUntilIdle()
+    val state =
+      stateAfterClicking(LOCATION_OF_INTEREST_FEATURE.copy(geometry = ONE_HECTARE_POLYGON))
 
     assertThat((state as JobMapComponentState.LoiSelected).loi.formattedArea).isEqualTo("1.00 ha")
   }
@@ -166,6 +165,22 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
 
       features.cancel()
       states.cancel()
+    }
+
+  @Test
+  fun `map features skip intermediate changes when LOIs change in quick succession`() =
+    runWithTestDispatcher {
+      viewModel.mapLoiFeatures.test {
+        assertThat(awaitItem().map { it.tag.id }).containsExactly(LOCATION_OF_INTEREST.id)
+
+        for (page in 1..5) {
+          storedLois.value += LOCATION_OF_INTEREST.copy(id = "added $page")
+          delay(100.milliseconds)
+        }
+
+        assertThat(awaitItem()).hasSize(6)
+        ensureAllEventsConsumed()
+      }
     }
 
   @Test
@@ -384,6 +399,16 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
 
     assertThat(viewModel.uiEffects.first())
       .isEqualTo(HomeScreenMapContainerUiEffect.ShowError(R.string.unexpected_error))
+  }
+
+  /** Clicks a feature while the state is being observed, as it is whenever the map is shown. */
+  private suspend fun TestScope.stateAfterClicking(feature: Feature): JobMapComponentState {
+    val states = viewModel.jobMapComponentState.launchIn(this)
+    advanceUntilIdle()
+    shadowOf(Looper.getMainLooper()).idle()
+    advanceUntilIdle()
+    viewModel.onFeatureClicked(setOf(feature))
+    return viewModel.processJobMapComponentState().first().also { states.cancel() }
   }
 
   companion object {

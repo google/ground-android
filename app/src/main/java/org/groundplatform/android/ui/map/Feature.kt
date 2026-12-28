@@ -40,6 +40,12 @@ data class Feature(
     tooltipText: String? = null,
   ) : this(Tag(id, type), geometry, style, clusterable, selected, flag, tooltipText)
 
+  /**
+   * Hashes only the tag, since hashing the geometries of all features whenever they're added to a
+   * set is slow enough to freeze the map.
+   */
+  override fun hashCode(): Int = tag.hashCode()
+
   /** Tag used to uniquely identifier a feature on the map. */
   data class Tag(
     /** A unique identifier for the model object that this feature represents. */
