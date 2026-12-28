@@ -22,6 +22,8 @@ import org.groundplatform.android.data.local.room.entity.SubmissionMutationEntit
 import org.groundplatform.android.data.local.room.fields.MutationEntitySyncStatus
 import org.groundplatform.android.data.local.room.fields.MutationEntityType
 
+data class LoiSubmissionCount(val loiId: String, val count: Int)
+
 /** Data access object for database operations related to [SubmissionMutationEntity]. */
 @Dao
 interface SubmissionMutationDao : BaseDao<SubmissionMutationEntity> {
@@ -47,6 +49,21 @@ interface SubmissionMutationDao : BaseDao<SubmissionMutationEntity> {
     mutationType: MutationEntityType,
     vararg allowedStates: MutationEntitySyncStatus,
   ): Int
+
+  /** Returns the number of creates minus the number of deletes for each LOI that has either. */
+  @Query(
+    "SELECT location_of_interest_id AS loiId, " +
+      "SUM(CASE WHEN type = :createType THEN 1 ELSE -1 END) AS count " +
+      "FROM submission_mutation " +
+      "WHERE survey_id = :surveyId AND state = :state AND type IN (:createType, :deleteType) " +
+      "GROUP BY location_of_interest_id"
+  )
+  suspend fun getNetSubmissionCounts(
+    surveyId: String,
+    createType: MutationEntityType,
+    deleteType: MutationEntityType,
+    state: MutationEntitySyncStatus,
+  ): List<LoiSubmissionCount>
 
   @Query(
     "SELECT * FROM submission_mutation " +

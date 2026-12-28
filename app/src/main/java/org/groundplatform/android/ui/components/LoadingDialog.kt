@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import org.groundplatform.android.R
@@ -38,21 +39,29 @@ import org.groundplatform.ui.theme.sizes
 
 @Composable
 fun LoadingDialog(messageId: Int) {
-  Dialog(onDismissRequest = {}) {
-    Surface(
-      shape = MaterialTheme.shapes.medium,
-      color = MaterialTheme.colorScheme.surface,
-      tonalElevation = 4.dp,
+  Dialog(onDismissRequest = {}) { LoadingCard(messageId) }
+}
+
+/** The contents of [LoadingDialog], for showing progress without blocking the screen. */
+@Composable
+fun LoadingCard(messageId: Int, modifier: Modifier = Modifier, contentPadding: Dp = 24.dp) {
+  Surface(
+    modifier = modifier,
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surface,
+    tonalElevation = 4.dp,
+  ) {
+    Row(
+      modifier = Modifier.padding(contentPadding),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(modifier = Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(
-          modifier = Modifier.size(MaterialTheme.sizes.progressIndicatorSize),
-          color = MaterialTheme.colorScheme.primary,
-          strokeWidth = MaterialTheme.sizes.progressIndicatorStrokeWidth,
-        )
-        Spacer(modifier = Modifier.width(20.dp))
-        Text(text = stringResource(messageId), style = MaterialTheme.typography.bodyLarge)
-      }
+      CircularProgressIndicator(
+        modifier = Modifier.size(MaterialTheme.sizes.progressIndicatorSize),
+        color = MaterialTheme.colorScheme.primary,
+        strokeWidth = MaterialTheme.sizes.progressIndicatorStrokeWidth,
+      )
+      Spacer(modifier = Modifier.width(20.dp))
+      Text(text = stringResource(messageId), style = MaterialTheme.typography.bodyLarge)
     }
   }
 }

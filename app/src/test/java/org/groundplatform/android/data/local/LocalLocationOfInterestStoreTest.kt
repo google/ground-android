@@ -15,6 +15,7 @@
  */
 package org.groundplatform.android.data.local
 
+import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -31,6 +32,7 @@ import org.groundplatform.android.data.local.room.converter.parseVertices
 import org.groundplatform.android.data.local.room.converter.toLocalDataStoreObject
 import org.groundplatform.android.data.local.room.dao.LocationOfInterestDao
 import org.groundplatform.android.data.local.room.dao.MAX_SQL_VARIABLES
+import org.groundplatform.android.data.local.room.entity.LocationOfInterestEntity
 import org.groundplatform.android.data.local.room.fields.EntityDeletionState
 import org.groundplatform.android.data.local.room.fields.MutationEntitySyncStatus
 import org.groundplatform.android.data.local.room.stores.RoomLocationOfInterestStore
@@ -303,6 +305,125 @@ class LocalLocationOfInterestStoreTest : BaseHiltTest() {
   }
 
   @Test
+  fun `getValidLois reads only the LOIs that changed`() = runWithTestDispatcher {
+    localUserStore.insertOrUpdateUser(TEST_USER)
+    localSurveyStore.insertOrUpdateSurvey(TEST_SURVEY)
+    localLoiStore.insertOrUpdateAll(listOf(testLoi("old"), testLoi("updated")))
+    val readIds = mutableListOf<Set<String>>()
+
+    withDao(recordingDao { readIds += it.toSet() }) {
+      localLoiStore.getValidLois(TEST_SURVEY).test {
+        awaitLoisUntil { it.size == 2 }
+        readIds.clear()
+
+        localLoiStore.insertOrUpdateAll(
+          listOf(testLoi("updated", customId = "new name"), testLoi("added"))
+        )
+
+        val lois = awaitLoisUntil { lois ->
+          lois.size == 3 && lois.any { it.customId == "new name" }
+        }
+        assertThat(lois.map { it.id }).containsExactly("old", "updated", "added")
+        assertThat(readIds.flatten().toSet()).containsExactly("updated", "added")
+        cancelAndIgnoreRemainingEvents()
+      }
+    }
+  }
+
+  @Test
+  fun `getValidLois streams every kind of change`() = runWithTestDispatcher {
+    localUserStore.insertOrUpdateUser(TEST_USER)
+    localSurveyStore.insertOrUpdateSurvey(TEST_SURVEY)
+    localLoiStore.insertOrUpdate(testLoi("other"))
+
+    localLoiStore.getValidLois(TEST_SURVEY).test {
+      awaitLoisUntil { it.map { loi -> loi.id } == listOf("other") }
+
+      localLoiStore.applyAndEnqueue(TEST_LOI_MUTATION)
+      val added = awaitLoisUntil { it.size == 2 }.single { it.id == FakeData.LOI_ID }
+
+      localLoiStore.applyAndEnqueue(
+        TEST_LOI_MUTATION.copy(id = null, type = Mutation.Type.UPDATE, geometry = TEST_POINT_2)
+      )
+      awaitLoisUntil { lois -> lois.any { it.id == added.id && it.geometry == TEST_POINT_2 } }
+
+      localLoiStore.merge(added.copy(customId = "merged"))
+      awaitLoisUntil { lois -> lois.any { it.customId == "merged" } }
+
+      localLoiStore.insertOrUpdate(added.copy(customId = "saved"))
+      awaitLoisUntil { lois -> lois.any { it.customId == "saved" } }
+
+      localLoiStore.applyAndEnqueue(TEST_LOI_MUTATION.copy(id = null, type = Mutation.Type.DELETE))
+      awaitLoisUntil { it.map { loi -> loi.id } == listOf("other") }
+
+      localLoiStore.deleteLocationOfInterest("other")
+      awaitLoisUntil { it.isEmpty() }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun `getValidLois drops LOIs deleted along with their survey`() = runWithTestDispatcher {
+    localUserStore.insertOrUpdateUser(TEST_USER)
+    localSurveyStore.insertOrUpdateSurvey(TEST_SURVEY)
+    localLoiStore.insertOrUpdate(testLoi("loi"))
+
+    localLoiStore.getValidLois(TEST_SURVEY).test {
+      awaitLoisUntil { it.size == 1 }
+
+      localSurveyStore.deleteSurvey(TEST_SURVEY)
+
+      awaitLoisUntil { it.isEmpty() }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun `getValidLois includes an update made during the first load`() = runWithTestDispatcher {
+    localUserStore.insertOrUpdateUser(TEST_USER)
+    localSurveyStore.insertOrUpdateSurvey(TEST_SURVEY)
+    localLoiStore.insertOrUpdate(testLoi("loi"))
+    var isFirstRead = true
+
+    withDao(
+      object : LocationOfInterestDao by locationOfInterestDao {
+        override suspend fun getByIds(ids: List<String>): List<LocationOfInterestEntity> {
+          val stale = locationOfInterestDao.getByIds(ids)
+          if (isFirstRead) {
+            isFirstRead = false
+            localLoiStore.insertOrUpdate(testLoi("loi", customId = "updated"))
+          }
+          return stale
+        }
+      }
+    ) {
+      localLoiStore.getValidLois(TEST_SURVEY).test {
+        awaitLoisUntil { lois -> lois.any { it.customId == "updated" } }
+        cancelAndIgnoreRemainingEvents()
+      }
+    }
+  }
+
+  @Test
+  fun `getValidLois doesn't emit when LOIs are saved without changes`() = runWithTestDispatcher {
+    localUserStore.insertOrUpdateUser(TEST_USER)
+    localSurveyStore.insertOrUpdateSurvey(TEST_SURVEY)
+    localLoiStore.insertOrUpdate(testLoi("loi"))
+    val stored = localLoiStore.getLocationOfInterest(TEST_SURVEY, "loi")!!
+
+    localLoiStore.getValidLois(TEST_SURVEY).test {
+      awaitLoisUntil { it.size == 1 }
+
+      localLoiStore.insertOrUpdate(stored)
+      localLoiStore.insertOrUpdate(testLoi("added"))
+
+      // The next item is already the one with the added LOI.
+      assertThat(awaitItem().map { it.id }).containsExactly("loi", "added")
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
   fun `insertOrUpdate throws exception when attempting to save LOI with empty polygon coordinates`() =
     runWithTestDispatcher {
       localUserStore.insertOrUpdateUser(TEST_USER)
@@ -472,6 +593,20 @@ class LocalLocationOfInterestStoreTest : BaseHiltTest() {
 
       assertFailsWith<IllegalArgumentException> {
         localLoiStore.insertOrUpdateAll(listOf(testLoi("valid"), invalidLoi))
+      }
+    }
+
+  private suspend fun ReceiveTurbine<Set<LocationOfInterest>>.awaitLoisUntil(
+    predicate: (Set<LocationOfInterest>) -> Boolean
+  ): Set<LocationOfInterest> {
+    while (true) awaitItem().let { if (predicate(it)) return it }
+  }
+
+  private fun recordingDao(onRead: (List<String>) -> Unit) =
+    object : LocationOfInterestDao by locationOfInterestDao {
+      override suspend fun getByIds(ids: List<String>): List<LocationOfInterestEntity> {
+        onRead(ids)
+        return locationOfInterestDao.getByIds(ids)
       }
     }
 

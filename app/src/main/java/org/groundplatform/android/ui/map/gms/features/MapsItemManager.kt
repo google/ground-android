@@ -44,8 +44,7 @@ class MapsItemManager(
    */
   fun put(feature: Feature, visible: Boolean) =
     with(feature) {
-      // If map item with this tag already exists, remove it.
-      remove(tag)
+      val replacedItems = itemsByTag[tag]
       // Add item to map and index.
       itemsByTag[tag] =
         when (geometry) {
@@ -59,21 +58,26 @@ class MapsItemManager(
             )
           else -> error("Render ${geometry.javaClass} geometry not supported")
         }
+      // Only remove replaced items once the new ones are on the map, to keep flicker to a minimum.
+      replacedItems?.let(::removeFromMap)
     }
 
   /** Returns whether map items are currently allocated for the specified feature's tag. */
   fun contains(tag: Feature.Tag): Boolean = itemsByTag.containsKey(tag)
 
   /** Removes map items associated with the specified feature's tag. */
-  fun remove(tag: Feature.Tag) =
-    itemsByTag.remove(tag)?.forEach {
-      when (it) {
-        is Marker -> it.remove()
-        is Polyline -> it.remove()
-        is MapsPolygon -> it.remove()
-        else -> error("${it.javaClass.simpleName} map item not supported")
-      }
+  fun remove(tag: Feature.Tag) {
+    itemsByTag.remove(tag)?.let(::removeFromMap)
+  }
+
+  private fun removeFromMap(items: List<Any>) = items.forEach {
+    when (it) {
+      is Marker -> it.remove()
+      is Polyline -> it.remove()
+      is MapsPolygon -> it.remove()
+      else -> error("${it.javaClass.simpleName} map item not supported")
     }
+  }
 
   /**
    * Updates an already-rendered feature with new geometry and style. Logs an error and returns

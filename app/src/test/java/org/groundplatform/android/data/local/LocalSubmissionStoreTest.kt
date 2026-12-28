@@ -159,6 +159,32 @@ class LocalSubmissionStoreTest : BaseHiltTest() {
     }
   }
 
+  @Test
+  fun `getPendingSubmissionCounts nets creates against deletes per LOI`() = runWithTestDispatcher {
+    localUserStore.insertOrUpdateUser(TEST_USER)
+    localSurveyStore.insertOrUpdateSurvey(TEST_SURVEY)
+    listOf("two creates", "create and delete", "already synced").forEachIndexed { i, loiId ->
+      localLoiStore.applyAndEnqueue(
+        TEST_LOI_MUTATION.copy(id = i + 1L, locationOfInterestId = loiId)
+      )
+    }
+    suspend fun enqueue(loiId: String, submissionId: String, mutation: SubmissionMutation) =
+      localSubmissionStore.applyAndEnqueue(
+        mutation.copy(id = null, locationOfInterestId = loiId, submissionId = submissionId)
+      )
+    val create = TEST_SUBMISSION_MUTATION
+    enqueue("two creates", "s1", create)
+    enqueue("two creates", "s2", create)
+    enqueue("two creates", "s2", create.copy(type = Mutation.Type.UPDATE))
+    enqueue("create and delete", "s3", create)
+    enqueue("create and delete", "s3", create.copy(type = Mutation.Type.DELETE))
+    enqueue("already synced", "s4", create.copy(syncStatus = SyncStatus.COMPLETED))
+
+    assertThat(localSubmissionStore.getPendingSubmissionCounts(TEST_SURVEY.id))
+      .containsExactly("two creates", 2, "create and delete", 0)
+    assertThat(localSubmissionStore.getPendingSubmissionCounts("other survey")).isEmpty()
+  }
+
   companion object {
     private val TEST_USER = User(FakeData.USER_ID, "user@gmail.com", "user 1")
     private val TEST_TASK = Task("task id", 1, Task.Type.TEXT, "task label", false)

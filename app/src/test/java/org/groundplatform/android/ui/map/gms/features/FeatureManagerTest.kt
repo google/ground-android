@@ -34,8 +34,10 @@ import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -145,6 +147,48 @@ class FeatureManagerTest {
     featureManager.clusterRenderer.onClusterRendered(feature.tag)
 
     verify(mapsPolygon).remove()
+  }
+
+  @Test
+  fun `keeps the drawn map item when a feature changes but looks the same`() {
+    val feature = clusterableFeature("a")
+    featureManager.setFeatures(listOf(feature))
+    featureManager.clusterRenderer.onClusterItemRendered(feature.tag)
+
+    featureManager.setFeatures(listOf(feature.copy(flag = true)))
+    featureManager.clusterRenderer.onClusterItemRendered(feature.tag)
+
+    verify(polygonRenderer, times(1)).add(any(), any(), any(), any(), any(), any(), anyOrNull())
+    verify(mapsPolygon, never()).remove()
+    assertThat(clusterAlgorithm.items.single().feature.flag).isTrue()
+  }
+
+  @Test
+  fun `draws a changed feature before removing the old map item`() {
+    val feature = clusterableFeature("a")
+    val changed = feature.copy(geometry = FAR_FROM_THE_DEFAULT_POSITION)
+    featureManager.setFeatures(listOf(feature))
+    featureManager.clusterRenderer.onClusterItemRendered(feature.tag)
+
+    featureManager.setFeatures(listOf(changed))
+
+    inOrder(polygonRenderer, mapsPolygon) {
+      verify(polygonRenderer)
+        .add(any(), any(), eq(FAR_FROM_THE_DEFAULT_POSITION), any(), any(), any(), anyOrNull())
+      verify(mapsPolygon).remove()
+    }
+  }
+
+  @Test
+  fun `removes the drawn map item when its feature is removed`() {
+    val feature = clusterableFeature("a")
+    featureManager.setFeatures(listOf(feature))
+    featureManager.clusterRenderer.onClusterItemRendered(feature.tag)
+
+    featureManager.setFeatures(listOf(clusterableFeature("b")))
+
+    verify(mapsPolygon).remove()
+    assertThat(clusterAlgorithm.items.map { it.feature.tag.id }).containsExactly("b")
   }
 
   @Test

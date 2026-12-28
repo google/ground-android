@@ -84,6 +84,24 @@ class HomeScreenMapContainerScreenTest {
   }
 
   @Test
+  fun `Should show that LOIs are loading without blocking the map actions`() {
+    val performedActions = mutableListOf<BaseMapAction>()
+    setContent(isLoadingLois = true, onBaseMapAction = { performedActions += it })
+
+    composeTestRule.onNodeWithText(getString(R.string.loading)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MapFloatingActionButtonType.OpenNavDrawer.testTag).performClick()
+
+    assertTrue(performedActions.contains(BaseMapAction.OnOpenNavDrawerClicked))
+  }
+
+  @Test
+  fun `Should not show that LOIs are loading once they are shown`() {
+    setContent(isLoadingLois = false)
+
+    composeTestRule.onNodeWithText(getString(R.string.loading)).assertDoesNotExist()
+  }
+
+  @Test
   fun `Should display the recenter button`() {
     setContent(shouldShowRecenterButton = true)
 
@@ -160,6 +178,7 @@ class HomeScreenMapContainerScreenTest {
   }
 
   private fun setContent(
+    isLoadingLois: Boolean = false,
     locationLockButtonType: MapFloatingActionButtonType =
       MapFloatingActionButtonType.LocationNotLocked,
     shouldShowMapActions: Boolean = true,
@@ -170,6 +189,7 @@ class HomeScreenMapContainerScreenTest {
   ) {
     composeTestRule.setContent {
       HomeScreenMapContainerScreen(
+        isLoadingLois = isLoadingLois,
         locationLockButtonType = locationLockButtonType,
         shouldShowMapActions = shouldShowMapActions,
         shouldShowRecenter = shouldShowRecenterButton,

@@ -16,15 +16,24 @@
 
 package org.groundplatform.android.ui.home.mapcontainer
 
+import android.os.Looper
+import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.UninstallModules
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import org.groundplatform.android.BaseHiltTest
 import org.groundplatform.android.FakeData.ADHOC_JOB
 import org.groundplatform.android.FakeData.DATA_SHARING_TERMS
@@ -41,10 +50,12 @@ import org.groundplatform.android.system.auth.FakeAuthenticationManager
 import org.groundplatform.android.ui.home.mapcontainer.jobs.AdHocDataCollectionButtonData
 import org.groundplatform.android.ui.home.mapcontainer.jobs.JobMapComponentState
 import org.groundplatform.android.ui.home.mapcontainer.jobs.SelectedLoiSheetData
+import org.groundplatform.android.ui.map.Feature
 import org.groundplatform.domain.model.Survey
 import org.groundplatform.domain.model.geometry.Coordinates
 import org.groundplatform.domain.model.geometry.LinearRing
 import org.groundplatform.domain.model.geometry.Polygon
+import org.groundplatform.domain.model.locationofinterest.LocationOfInterest
 import org.groundplatform.domain.model.map.Bounds
 import org.groundplatform.domain.model.map.CameraPosition
 import org.groundplatform.domain.repository.LocationOfInterestRepositoryInterface
@@ -61,6 +72,7 @@ import org.mockito.Mockito.verify
 import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltAndroidTest
@@ -73,6 +85,10 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
   @Inject lateinit var userRepository: UserRepositoryInterface
   @Inject lateinit var activateSurvey: ActivateSurveyUseCase
   @BindValue @Mock lateinit var loiRepository: LocationOfInterestRepositoryInterface
+
+  private var siteReads = 0
+  private val storedLois = MutableStateFlow(setOf(LOCATION_OF_INTEREST))
+  private val validLois = storedLois.onStart { siteReads++ }
 
   @Before
   override fun setUp() {
@@ -87,10 +103,9 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
       remoteDataStore.predefinedLois = listOf(LOCATION_OF_INTEREST)
       // Activating a survey syncs its LOIs, and the sync reports back where it left off.
       whenever(loiRepository.syncLocationsOfInterest(any(), any())).thenReturn(0L)
+      whenever(loiRepository.getValidLois(any())).thenReturn(validLois)
       activateSurvey(SURVEY.id)
       advanceUntilIdle()
-      whenever(loiRepository.getWithinBounds(SURVEY, BOUNDS))
-        .thenReturn(flowOf(listOf(LOCATION_OF_INTEREST)))
       whenever(loiRepository.getOfflineLoi(any(), any())).thenReturn(LOCATION_OF_INTEREST)
       viewModel.onMapCameraMoved(CAMERA_POSITION)
       advanceUntilIdle()
@@ -99,9 +114,7 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
 
   @Test
   fun `renders the job card when zoomed into LOI and clicked on`() = runWithTestDispatcher {
-    viewModel.onFeatureClicked(features = setOf(LOCATION_OF_INTEREST_FEATURE))
-    val state = viewModel.processJobMapComponentState().first()
-    advanceUntilIdle()
+    val state = stateAfterClicking(LOCATION_OF_INTEREST_FEATURE)
     val actualGeoJson = (state as JobMapComponentState.LoiSelected).loi.loiReport!!.geoJson
     assertThat(state)
       .isEqualTo(
@@ -122,19 +135,99 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
   }
 
   @Test
+  fun `job card stays open when the shape of its LOI changes`() = runWithTestDispatcher {
+    val states = viewModel.jobMapComponentState.launchIn(this)
+    assertThat(stateAfterClicking(LOCATION_OF_INTEREST_FEATURE))
+      .isInstanceOf(JobMapComponentState.LoiSelected::class.java)
+
+    val updatedLoi = LOCATION_OF_INTEREST.copy(geometry = ONE_HECTARE_POLYGON)
+    storedLois.value = setOf(updatedLoi)
+    advanceUntilIdle()
+    shadowOf(Looper.getMainLooper()).idle()
+    advanceUntilIdle()
+
+    val state = viewModel.processJobMapComponentState().first()
+    assertThat((state as JobMapComponentState.LoiSelected).loi.loi).isEqualTo(updatedLoi)
+    states.cancel()
+  }
+
+  @Test
   fun `job card shows the LOI area in the user's measurement units`() = runWithTestDispatcher {
     val areaLoi = LOCATION_OF_INTEREST.copy(geometry = ONE_HECTARE_POLYGON)
-    whenever(loiRepository.getWithinBounds(SURVEY, BOUNDS)).thenReturn(flowOf(listOf(areaLoi)))
-    viewModel.onMapCameraMoved(CAMERA_POSITION)
-    advanceUntilIdle()
+    storedLois.value = setOf(areaLoi)
 
-    viewModel.onFeatureClicked(
-      features = setOf(LOCATION_OF_INTEREST_FEATURE.copy(geometry = ONE_HECTARE_POLYGON))
-    )
-    val state = viewModel.processJobMapComponentState().first()
-    advanceUntilIdle()
+    val state =
+      stateAfterClicking(LOCATION_OF_INTEREST_FEATURE.copy(geometry = ONE_HECTARE_POLYGON))
 
     assertThat((state as JobMapComponentState.LoiSelected).loi.formattedArea).isEqualTo("1.00 ha")
+  }
+
+  @Test
+  fun `moving the camera updates the LOIs in view without reading them again`() =
+    runWithTestDispatcher {
+      val features = viewModel.mapLoiFeatures.launchIn(this)
+      val states = viewModel.jobMapComponentState.launchIn(this)
+      suspend fun stateAfterClickingLoiWithin(bounds: Bounds): JobMapComponentState {
+        viewModel.onMapCameraMoved(CAMERA_POSITION.copy(bounds = bounds))
+        shadowOf(Looper.getMainLooper()).idle()
+        advanceUntilIdle()
+        viewModel.onFeatureClicked(setOf(LOCATION_OF_INTEREST_FEATURE))
+        return viewModel.processJobMapComponentState().first()
+      }
+
+      assertThat(stateAfterClickingLoiWithin(BOUNDS))
+        .isInstanceOf(JobMapComponentState.LoiSelected::class.java)
+      assertThat(stateAfterClickingLoiWithin(BOUNDS_WITHOUT_LOIS))
+        .isInstanceOf(JobMapComponentState.AddLoiButton::class.java)
+      assertThat(stateAfterClickingLoiWithin(BOUNDS))
+        .isInstanceOf(JobMapComponentState.LoiSelected::class.java)
+      assertThat(siteReads).isEqualTo(1)
+
+      features.cancel()
+      states.cancel()
+    }
+
+  @Test
+  fun `LOIs are loading until they are ready to be shown on the map`() = runWithTestDispatcher {
+    val lois = MutableSharedFlow<Set<LocationOfInterest>>()
+    whenever(loiRepository.getValidLois(any())).thenReturn(lois)
+
+    viewModel.mapLoiFeatures.test {
+      runCurrent()
+      assertThat(viewModel.isLoadingLois.value).isTrue()
+
+      lois.emit(setOf(LOCATION_OF_INTEREST))
+      awaitItem()
+
+      assertThat(viewModel.isLoadingLois.value).isFalse()
+    }
+  }
+
+  @Test
+  fun `map features skip intermediate changes when LOIs change in quick succession`() =
+    runWithTestDispatcher {
+      viewModel.mapLoiFeatures.test {
+        assertThat(awaitItem().map { it.tag.id }).containsExactly(LOCATION_OF_INTEREST.id)
+
+        for (page in 1..5) {
+          storedLois.value += LOCATION_OF_INTEREST.copy(id = "added $page")
+          delay(100.milliseconds)
+        }
+
+        assertThat(awaitItem()).hasSize(6)
+        ensureAllEventsConsumed()
+      }
+    }
+
+  @Test
+  fun `map features are flagged when the LOI has submissions`() = runWithTestDispatcher {
+    storedLois.value =
+      setOf(LOCATION_OF_INTEREST, LOCATION_OF_INTEREST.copy(id = "submitted", submissionCount = 1))
+
+    val features = viewModel.mapLoiFeatures.first()
+
+    assertThat(features.associate { it.tag.id to it.flag })
+      .containsExactly(LOCATION_OF_INTEREST.id, false, "submitted", true)
   }
 
   @Test
@@ -322,7 +415,7 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
   fun `showDataCollectionHint emits ShowInfo for read-only survey with no LOIs`() =
     runWithTestDispatcher {
       val readOnlySurvey = SURVEY.copy(id = "READ_ONLY_SURVEY", jobMap = mapOf(JOB.id to JOB))
-      whenever(loiRepository.getValidLois(readOnlySurvey)).thenReturn(flowOf(setOf()))
+      whenever(loiRepository.hasValidLois(readOnlySurvey.id)).thenReturn(false)
       remoteDataStore.surveys = listOf(readOnlySurvey)
       activateSurvey(readOnlySurvey.id)
       advanceUntilIdle()
@@ -344,8 +437,19 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
       .isEqualTo(HomeScreenMapContainerUiEffect.ShowError(R.string.unexpected_error))
   }
 
+  /** Clicks a feature while the state is being observed, as it is whenever the map is shown. */
+  private suspend fun TestScope.stateAfterClicking(feature: Feature): JobMapComponentState {
+    val states = viewModel.jobMapComponentState.launchIn(this)
+    advanceUntilIdle()
+    shadowOf(Looper.getMainLooper()).idle()
+    advanceUntilIdle()
+    viewModel.onFeatureClicked(setOf(feature))
+    return viewModel.processJobMapComponentState().first().also { states.cancel() }
+  }
+
   companion object {
-    private val BOUNDS = Bounds(Coordinates(-20.0, -20.0), Coordinates(-10.0, -10.0))
+    private val BOUNDS = Bounds(Coordinates(-1.0, -1.0), Coordinates(1.0, 1.0))
+    private val BOUNDS_WITHOUT_LOIS = Bounds(Coordinates(10.0, 10.0), Coordinates(20.0, 20.0))
     private val ONE_HECTARE_POLYGON =
       Polygon(
         LinearRing(

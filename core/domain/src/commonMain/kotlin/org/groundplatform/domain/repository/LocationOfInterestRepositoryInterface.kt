@@ -21,7 +21,6 @@ import org.groundplatform.domain.model.SurveySyncMode
 import org.groundplatform.domain.model.geometry.Geometry
 import org.groundplatform.domain.model.job.Job
 import org.groundplatform.domain.model.locationofinterest.LocationOfInterest
-import org.groundplatform.domain.model.map.Bounds
 import org.groundplatform.domain.model.mutation.LocationOfInterestMutation
 
 interface LocationOfInterestRepositoryInterface {
@@ -63,9 +62,6 @@ interface LocationOfInterestRepositoryInterface {
 
   /** Returns a flow of all valid (not deleted) [LocationOfInterest] in the given [Survey]. */
   fun getValidLois(survey: Survey): Flow<Set<LocationOfInterest>>
-
-  /** Returns a flow of all [LocationOfInterest] within the map bounds (viewport). */
-  fun getWithinBounds(survey: Survey, bounds: Bounds): Flow<List<LocationOfInterest>>
 
   /**
    * Deletes a LOI by creating a DELETE mutation, applying it to the local db, and scheduling a task

@@ -121,6 +121,9 @@ constructor(
   override suspend fun getPendingCreateCount(loiId: String) =
     localSubmissionStore.getPendingCreateCount(loiId)
 
+  override suspend fun getPendingSubmissionCounts(surveyId: String) =
+    localSubmissionStore.getPendingSubmissionCounts(surveyId)
+
   private suspend fun getPendingDeleteCount(loiId: String) =
     localSubmissionStore.getPendingDeleteCount(loiId)
 

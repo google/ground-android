@@ -257,6 +257,16 @@ class RoomSubmissionStore @Inject internal constructor() : LocalSubmissionStore 
       MutationEntitySyncStatus.PENDING,
     )
 
+  override suspend fun getPendingSubmissionCounts(surveyId: String): Map<String, Int> =
+    submissionMutationDao
+      .getNetSubmissionCounts(
+        surveyId,
+        MutationEntityType.CREATE,
+        MutationEntityType.DELETE,
+        MutationEntitySyncStatus.PENDING,
+      )
+      .associate { it.loiId to it.count }
+
   override suspend fun getDraftSubmission(
     draftSubmissionId: String,
     survey: Survey,

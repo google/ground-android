@@ -122,12 +122,13 @@ constructor(
         existingFeature != null && existingFeature != feature && !feature.clusterable
       if (shouldUpdate) update(existing = existingFeature, updated = feature)
     }
-    // remove stale
     val removedOrChanged = features - updatedFeatures.toSet()
-    removedOrChanged.forEach(this::remove)
-    // add missing
     val newOrChanged = updatedFeatures - features
-    newOrChanged.forEach(this::add)
+    val changedTags = newOrChanged.map { it.tag }.filter { it in featuresByTag }.toSet()
+    // remove stale
+    removedOrChanged.forEach { if (it.tag in changedTags) features.remove(it) else remove(it) }
+    // add missing and replace changed
+    newOrChanged.forEach(this::addOrReplace)
     // cluster and update visibility
     clusterManager.cluster()
     Timber.v("${removedOrChanged.size} features removed, ${newOrChanged.size} added")
@@ -141,15 +142,20 @@ constructor(
     mapsItemManager.getIntersectingPolygonTags(latLng).mapNotNull { featuresByTag[it] }.toSet()
 
   /**
-   * Adds a feature to the cluster and to this class' internal index. Clusterable feature map items
-   * are created only when drawn individually to reduce heap pressure.
+   * Adds a feature to the cluster and to this class' internal index, replacing any with the same
+   * tag. Clusterable feature map items are created only when drawn individually to reduce heap
+   * pressure. Existing map items are kept if the feature still looks the same.
    */
-  private fun add(feature: Feature) =
+  private fun addOrReplace(feature: Feature) =
     with(feature) {
+      val replaced = featuresByTag[tag]
       features.add(this)
       featuresByTag[tag] = this
       if (clusterable) {
         clusterManager.addFeature(this)
+        if (mapsItemManager.contains(tag) && replaced?.looksLike(this) != true) {
+          mapsItemManager.put(this, visible = true)
+        }
       } else {
         mapsItemManager.put(this, visible = true)
       }

@@ -19,7 +19,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import org.groundplatform.android.data.local.stores.LocalLocationOfInterestStore
@@ -35,7 +34,6 @@ import org.groundplatform.domain.model.geometry.Geometry
 import org.groundplatform.domain.model.job.Job
 import org.groundplatform.domain.model.locationofinterest.LocationOfInterest
 import org.groundplatform.domain.model.locationofinterest.generateProperties
-import org.groundplatform.domain.model.map.Bounds
 import org.groundplatform.domain.model.mutation.LocationOfInterestMutation
 import org.groundplatform.domain.model.mutation.Mutation
 import org.groundplatform.domain.model.mutation.Mutation.SyncStatus
@@ -203,11 +201,6 @@ constructor(
         }
         .toSet()
     }
-
-  override fun getWithinBounds(survey: Survey, bounds: Bounds): Flow<List<LocationOfInterest>> =
-    getValidLois(survey)
-      .map { lois -> lois.filter { bounds.contains(it.geometry) } }
-      .distinctUntilChanged()
 
   override suspend fun deleteLoi(loi: LocationOfInterest) {
     if (loi.isPredefined == true) {

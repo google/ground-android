@@ -102,7 +102,10 @@ class HomeScreenMapContainerFragment : AbstractMapContainerFragment() {
         val shouldShowRecenter by
           mapContainerViewModel.shouldShowRecenterButton.collectAsStateWithLifecycle()
 
+        val isLoadingLois by mapContainerViewModel.isLoadingLois.collectAsStateWithLifecycle()
+
         HomeScreenMapContainerScreen(
+          isLoadingLois = isLoadingLois,
           locationLockButtonType = locationLockButton,
           shouldShowMapActions = shouldShowMapActions,
           shouldShowRecenter = shouldShowRecenter,

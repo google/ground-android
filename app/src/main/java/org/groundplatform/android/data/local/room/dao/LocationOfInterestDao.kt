@@ -37,18 +37,22 @@ interface LocationOfInterestDao : BaseDao<LocationOfInterestEntity> {
   @Query("DELETE FROM location_of_interest WHERE id IN (:ids)")
   suspend fun deleteByIds(ids: List<String>)
 
+  @Query(
+    "SELECT id FROM location_of_interest WHERE survey_id = :surveyId AND state = :deletionState"
+  )
+  suspend fun getIds(surveyId: String, deletionState: EntityDeletionState): List<String>
+
+  /** Emits the number of LOIs of the survey now and again whenever any LOI is written. */
+  @Query("SELECT COUNT(*) FROM location_of_interest WHERE survey_id = :surveyId")
+  fun observeWrites(surveyId: String): Flow<Int>
+
   /**
-   * Streams LOIs in the given deletion state. Runs in a transaction to ensure consistent reads
-   * across cursor windows.
+   * Returns the LOIs with the given IDs. Runs in a transaction to ensure consistent reads across
+   * cursor windows. Callers must respect [MAX_SQL_VARIABLES].
    */
   @Transaction
-  @Query(
-    "SELECT * FROM location_of_interest WHERE survey_id = :surveyId AND state = :deletionState"
-  )
-  fun getByDeletionState(
-    surveyId: String,
-    deletionState: EntityDeletionState,
-  ): Flow<List<LocationOfInterestEntity>>
+  @Query("SELECT * FROM location_of_interest WHERE id IN (:ids)")
+  suspend fun getByIds(ids: List<String>): List<LocationOfInterestEntity>
 
   @Query(
     "SELECT COUNT(*) from location_of_interest WHERE survey_id = :surveyId AND state = :deletionState"
