@@ -26,12 +26,14 @@ import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import org.groundplatform.android.BaseHiltTest
 import org.groundplatform.android.FakeData.ADHOC_JOB
 import org.groundplatform.android.FakeData.DATA_SHARING_TERMS
@@ -53,6 +55,7 @@ import org.groundplatform.domain.model.Survey
 import org.groundplatform.domain.model.geometry.Coordinates
 import org.groundplatform.domain.model.geometry.LinearRing
 import org.groundplatform.domain.model.geometry.Polygon
+import org.groundplatform.domain.model.locationofinterest.LocationOfInterest
 import org.groundplatform.domain.model.map.Bounds
 import org.groundplatform.domain.model.map.CameraPosition
 import org.groundplatform.domain.repository.LocationOfInterestRepositoryInterface
@@ -166,6 +169,22 @@ class HomeScreenMapContainerViewModelTest : BaseHiltTest() {
       features.cancel()
       states.cancel()
     }
+
+  @Test
+  fun `LOIs are loading until they are ready to be shown on the map`() = runWithTestDispatcher {
+    val lois = MutableSharedFlow<Set<LocationOfInterest>>()
+    whenever(loiRepository.getValidLois(any())).thenReturn(lois)
+
+    viewModel.mapLoiFeatures.test {
+      runCurrent()
+      assertThat(viewModel.isLoadingLois.value).isTrue()
+
+      lois.emit(setOf(LOCATION_OF_INTEREST))
+      awaitItem()
+
+      assertThat(viewModel.isLoadingLois.value).isFalse()
+    }
+  }
 
   @Test
   fun `map features skip intermediate changes when LOIs change in quick succession`() =

@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -39,6 +40,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -127,6 +130,11 @@ internal constructor(
       )
     }
 
+  private val _isLoadingLois = MutableStateFlow(false)
+
+  /** Whether the LOIs of the active survey are being read and aren't shown on the map yet. */
+  val isLoadingLois: StateFlow<Boolean> = _isLoadingLois.asStateFlow()
+
   /**
    * Valid LOIs of the active survey. Shared so that a large survey is only read and held in memory
    * once, and dropped when the map is no longer shown.
@@ -135,7 +143,10 @@ internal constructor(
     activeSurvey
       .flatMapLatest { survey ->
         if (survey == null) flowOf(setOf())
-        else loiRepository.getValidLois(survey).flowOn(defaultDispatcher)
+        else
+          loiRepository.getValidLois(survey).flowOn(defaultDispatcher).onStart {
+            _isLoadingLois.value = true
+          }
       }
       .shareIn(viewModelScope, whileMapShown(replayExpirationMillis = 0), replay = 1)
 
@@ -184,6 +195,7 @@ internal constructor(
         .combine(selectedLoiIdFlow) { loiFeatures, selectedLoiId ->
           updatedLoiSelectedStates(loiFeatures, selectedLoiId)
         }
+        .onEach { _isLoadingLois.value = false }
 
     isZoomedInFlow =
       getCurrentCameraPosition()

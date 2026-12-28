@@ -15,6 +15,10 @@
  */
 package org.groundplatform.android.ui.home.mapcontainer
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,7 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import org.groundplatform.android.R
 import org.groundplatform.android.ui.common.ExcludeFromJacocoGeneratedReport
+import org.groundplatform.android.ui.components.LoadingCard
 import org.groundplatform.android.ui.components.MapFloatingActionButton
 import org.groundplatform.android.ui.components.MapFloatingActionButtonType
 import org.groundplatform.android.ui.components.RecenterButton
@@ -48,6 +54,7 @@ import org.groundplatform.ui.theme.AppTheme
 @Composable
 fun HomeScreenMapContainerScreen(
   modifier: Modifier = Modifier,
+  isLoadingLois: Boolean,
   locationLockButtonType: MapFloatingActionButtonType,
   shouldShowMapActions: Boolean,
   shouldShowRecenter: Boolean,
@@ -73,6 +80,19 @@ fun HomeScreenMapContainerScreen(
         type = MapFloatingActionButtonType.MapType,
         onClick = { onBaseMapAction(BaseMapAction.OnMapTypeClicked) },
       )
+    }
+
+    AnimatedVisibility(
+      modifier =
+        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+          .align(Alignment.TopCenter)
+          .padding(top = 20.dp),
+      visible = isLoadingLois,
+      // Don't flash when the LOIs load quickly.
+      enter = fadeIn(tween(delayMillis = 500)),
+      exit = fadeOut(),
+    ) {
+      LoadingCard(R.string.loading, contentPadding = 12.dp)
     }
 
     Column(
@@ -139,6 +159,7 @@ sealed interface BaseMapAction {
 private fun HomeScreenMapContainerScreenPreview() {
   AppTheme {
     HomeScreenMapContainerScreen(
+      isLoadingLois = true,
       locationLockButtonType = MapFloatingActionButtonType.LocationNotLocked,
       jobComponentState =
         JobMapComponentState.AddLoiButton(
