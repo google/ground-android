@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -36,7 +37,7 @@ class TaskViewLayoutTest {
   fun footerIsPlacedAboveBottomWindowInset() {
     composeTestRule.setContent {
       TaskViewLayout(
-        footerWindowInsets = WindowInsets(0, 0, 0, 100),
+        footerWindowInsets = WindowInsets(0, 0, 0, 100.dp),
         footer = { Text("Footer") },
         content = { Text("Content") },
       )
@@ -51,6 +52,7 @@ class TaskViewLayoutTest {
         .coordinates
         .boundsInRoot()
 
-    assertThat(footerBounds.bottom).isEqualTo((rootHeight - 100).toFloat())
+    val bottomInsetPx = with(composeTestRule.density) { 100.dp.toPx() }
+    assertThat(footerBounds.bottom).isEqualTo(rootHeight - bottomInsetPx)
   }
 }
